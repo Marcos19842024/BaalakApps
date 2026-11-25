@@ -6,6 +6,7 @@ export type RootStackParamList = {
   Reminders: { sucursalKey: string };
   Reports: { sucursalKey: string };
   DosageCalculator: { sucursalKey: string };
+  ZoneCalculator: { sucursalKey: string };
   DriveFiles: { sucursalKey: string };
 };
 

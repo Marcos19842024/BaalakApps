@@ -8,7 +8,8 @@ import {
   RemindersScreen,
   ReportsScreen,
   DriveFilesScreen,
-  DosageCalculatorScreen
+  DosageCalculatorScreen,
+  ZoneCalculatorScreen
 } from './src/screens';
 
 const Stack = createStackNavigator();
@@ -74,6 +75,11 @@ export default function App() {
           name="DosageCalculator" 
           component={DosageCalculatorScreen} 
           options={{ title: 'Calculadora de Dosis' }}
+        />
+        <Stack.Screen 
+          name="ZoneCalculator" 
+          component={ZoneCalculatorScreen} 
+          options={{ title: 'Cotizador por Zonas' }} 
         />
         <Stack.Screen 
           name="DriveFiles" 

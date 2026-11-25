@@ -24,6 +24,9 @@ import XLSX from 'xlsx';
 import { RouteParams } from 'src/types/navigation';
 import { useRoute } from '@react-navigation/native';
 import { SUCURSALES, SucursalType } from 'src/types/sucursal';
+import { WebView } from 'react-native-webview';
+import axios from 'axios';
+
 
 export const RemindersScreen = () => {
     const route = useRoute();
@@ -38,6 +41,10 @@ export const RemindersScreen = () => {
         params?.sucursalKey || 'BAALAK_CENTRAL'
     );
     const [clientesCargados, setClientesCargados] = useState(false);
+    const SERVER_URL = 'http://192.168.0.3:8000/recordatorios';
+    const [checkingServer, setCheckingServer] = useState(true);
+    const [useWebApp, setUseWebApp] = useState(false);
+
 
     // Cargar templates al inicio
     useEffect(() => {
@@ -97,6 +104,24 @@ export const RemindersScreen = () => {
             console.log('- Número de clientes:', clientes.length);
         }
     }, [selectedSucursal, clientesCargados]);
+
+    useEffect(() => {
+        verificarServidorLocal();
+    }, []);
+
+    const verificarServidorLocal = async () => {
+        try {
+            setCheckingServer(true);
+            // Comprueba si el servidor local responde en menos de 2.5 segundos
+            await axios.get(SERVER_URL, { timeout: 8000 });
+            setUseWebApp(true);
+        } catch (error) {
+            console.log('Servidor local no disponible, usando modo nativo de la app', SERVER_URL);
+            setUseWebApp(false);
+        } finally {
+            setCheckingServer(false);
+        }
+    };
 
     const cargarTemplates = () => {
         const templatesData = remindersData.obtenerTemplates();
@@ -622,6 +647,76 @@ export const RemindersScreen = () => {
     const totalClientes = clientes.length;
     const enviadosCount = clientes.filter(c => c.status).length;
     const pendientesCount = totalClientes - enviadosCount;
+
+    // 1. Mientras verifica si el servidor local está encendido
+    if (checkingServer) {
+        return (
+            <SafeAreaView style={[stylesreminders.container, { justifyContent: 'center', alignItems: 'center' }]}>
+                <ActivityIndicator size="large" color="#05aaca" />
+                <Text style={{ marginTop: 12, color: '#555', fontSize: 15 }}>
+                    Conectando con servidor local...
+                </Text>
+            </SafeAreaView>
+        );
+    }
+
+    // 2. Si el servidor local está disponible, muestra la App Web incrustada
+    if (useWebApp) {
+        return (
+            <SafeAreaView style={stylesreminders.container}>
+                {/* Barra superior discreta para cambiar a modo app nativa si lo deseas */}
+                <View style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    backgroundColor: '#e0f7fa',
+                    paddingHorizontal: 14,
+                    paddingVertical: 8,
+                    borderBottomWidth: 1,
+                    borderBottomColor: '#b2ebf2'
+                }}>
+                    <Text style={{ color: '#006064', fontWeight: 'bold', fontSize: 13 }}>
+                        🟢 Conectado al servidor local
+                    </Text>
+                    <TouchableOpacity
+                        onPress={() => setUseWebApp(false)}
+                        style={{
+                            backgroundColor: '#05aaca',
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 6
+                        }}
+                    >
+                        <Text style={{ color: '#fff', fontSize: 12, fontWeight: 'bold' }}>
+                            Usar modo App
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+
+                <WebView
+                    source={{ uri: SERVER_URL }}
+                    style={{ flex: 1 }}
+                    javaScriptEnabled={true}
+                    domStorageEnabled={true}
+                    startInLoadingState={true}
+                    onError={() => {
+                        Toast.show({
+                            type: 'info',
+                            text1: 'Servidor desconectado',
+                            text2: 'Cambiando a modo nativo de la app',
+                        });
+                        setUseWebApp(false);
+                    }}
+                    renderLoading={() => (
+                        <View style={{ position: 'absolute', top: '45%', left: 0, right: 0, alignItems: 'center' }}>
+                            <ActivityIndicator size="large" color="#05aaca" />
+                        </View>
+                    )}
+                />
+                <Toast />
+            </SafeAreaView>
+        );
+    }
 
     return (
         <SafeAreaView style={stylesreminders.container}>

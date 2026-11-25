@@ -1,0 +1,594 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  FlatList,
+  TouchableOpacity,
+  Switch,
+  Modal,
+  ScrollView,
+  Alert,
+  ActivityIndicator,
+} from 'react-native';
+import { useRoute, RouteProp } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import Toast from 'react-native-toast-message';
+
+import supabase from 'src/utils/supabaseConfig';
+import { RootStackParamList } from 'src/types/navigation';
+import { SUCURSALES, SucursalType } from 'src/types/sucursal';
+import {
+  COLONIAS_BASE_CAMPECHE,
+  CARGO_FUERA_HORARIO,
+  LISTA_ZONAS_EDITABLES,
+  calcularColoniaParaSucursal,
+} from 'src/utils/coloniasData';
+import { stylesZoneCalculator } from 'src/styles/zoneCalculator';
+import { ZonaId, ColoniaBase, ColoniaCalculada } from 'src/types/zoneCalculator';
+
+type ZoneCalculatorRouteProp = RouteProp<RootStackParamList, 'ZoneCalculator'>;
+
+const ADMIN_PASSWORD = '240608';
+const STORAGE_OVERRIDES_KEY = '@baalak_zonas_overrides_v1';
+const STORAGE_CUSTOM_COLONIAS_KEY = '@baalak_colonias_custom_v1';
+const STORAGE_PRECIOS_KEY = '@baalak_zonas_precios_v1';
+
+const normalizar = (texto: string): string =>
+  texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+export const ZoneCalculatorScreen: React.FC = () => {
+  const route = useRoute<ZoneCalculatorRouteProp>();
+  const sucursalKey = (route.params?.sucursalKey as SucursalType) || 'BAALAK_CENTRAL';
+  const sucursalNombre = SUCURSALES[sucursalKey] || SUCURSALES.BAALAK_CENTRAL;
+
+  const [busqueda, setBusqueda] = useState<string>('');
+  const [nombreSeleccionado, setNombreSeleccionado] = useState<string | null>(null);
+  const [fueraDeHorario, setFueraDeHorario] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+
+  const [overrides, setOverrides] = useState<Record<string, ZonaId>>({});
+  const [customColonias, setCustomColonias] = useState<ColoniaBase[]>([]);
+  const [preciosCustom, setPreciosCustom] = useState<Partial<Record<ZonaId, number>>>({});
+
+  const [showPasswordModal, setShowPasswordModal] = useState<boolean>(false);
+  const [passwordInput, setPasswordInput] = useState<string>('');
+  const [accionPendiente, setAccionPendiente] = useState<'EDITAR' | 'AGREGAR' | 'PRECIOS' | null>(null);
+
+  const [showEditModal, setShowEditModal] = useState<boolean>(false);
+  const [zonaTemporal, setZonaTemporal] = useState<ZonaId>('ZONA_1');
+
+  const [showAddModal, setShowAddModal] = useState<boolean>(false);
+  const [nuevaColoniaNombre, setNuevaColoniaNombre] = useState<string>('');
+  const [nuevaColoniaZona, setNuevaColoniaZona] = useState<ZonaId>('ZONA_1');
+
+  const [showPricesModal, setShowPricesModal] = useState<boolean>(false);
+  const [preciosEditando, setPreciosEditando] = useState<Record<ZonaId, string>>({} as Record<ZonaId, string>);
+
+  useEffect(() => {
+    inicializarDatos();
+  }, []);
+
+  const inicializarDatos = async () => {
+    try {
+      const [savedOverrides, savedCustom, savedPrecios] = await Promise.all([
+        AsyncStorage.getItem(STORAGE_OVERRIDES_KEY),
+        AsyncStorage.getItem(STORAGE_CUSTOM_COLONIAS_KEY),
+        AsyncStorage.getItem(STORAGE_PRECIOS_KEY),
+      ]);
+      if (savedOverrides) setOverrides(JSON.parse(savedOverrides));
+      if (savedCustom) setCustomColonias(JSON.parse(savedCustom));
+      if (savedPrecios) setPreciosCustom(JSON.parse(savedPrecios));
+    } catch (e) {
+      console.error('Error leyendo caché local:', e);
+    }
+    await sincronizarDesdeSupabase();
+  };
+
+  const sincronizarDesdeSupabase = async () => {
+    if (!supabase) return;
+    try {
+      setIsSyncing(true);
+      const [resOverrides, resCustom, resPrecios] = await Promise.all([
+        supabase.from('zonas_overrides').select('*'),
+        supabase.from('colonias_custom').select('*'),
+        supabase.from('zonas_precios').select('*'),
+      ]);
+
+      if (resOverrides.data) {
+        const mapaOverrides: Record<string, ZonaId> = {};
+        resOverrides.data.forEach((row: any) => {
+          mapaOverrides[row.id] = row.zona_id as ZonaId;
+        });
+        setOverrides(mapaOverrides);
+        await AsyncStorage.setItem(STORAGE_OVERRIDES_KEY, JSON.stringify(mapaOverrides));
+      }
+
+      if (resCustom.data) {
+        const listaCustom: ColoniaBase[] = resCustom.data.map((row: any) => ({
+          nombre: row.nombre,
+          lat: row.lat,
+          lng: row.lng,
+          zonaFija: row.zona_fija as ZonaId,
+        }));
+        setCustomColonias(listaCustom);
+        await AsyncStorage.setItem(STORAGE_CUSTOM_COLONIAS_KEY, JSON.stringify(listaCustom));
+      }
+
+      if (resPrecios.data) {
+        const mapaPrecios: Partial<Record<ZonaId, number>> = {};
+        resPrecios.data.forEach((row: any) => {
+          mapaPrecios[row.zona_id as ZonaId] = Number(row.precio);
+        });
+        setPreciosCustom(mapaPrecios);
+        await AsyncStorage.setItem(STORAGE_PRECIOS_KEY, JSON.stringify(mapaPrecios));
+      }
+    } catch (error) {
+      console.error('Error sincronizando con Supabase:', error);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+  const coloniasCalculadas = useMemo(() => {
+    const todasBase = [...COLONIAS_BASE_CAMPECHE, ...customColonias];
+    return todasBase.map((col) => {
+      const overrideKey = `${sucursalKey}::${col.nombre}`;
+      const zonaManual = overrides[overrideKey];
+      return calcularColoniaParaSucursal(col, sucursalKey, zonaManual, preciosCustom);
+    });
+  }, [sucursalKey, overrides, customColonias, preciosCustom]);
+
+  const filtradas = useMemo(() => {
+    if (busqueda.trim() === '') return [];
+    const term = normalizar(busqueda);
+    return coloniasCalculadas
+      .filter((c) => normalizar(c.nombre).includes(term))
+      .sort((a, b) => a.km - b.km);
+  }, [busqueda, coloniasCalculadas]);
+
+  const seleccionada: ColoniaCalculada | null = useMemo(() => {
+    if (!nombreSeleccionado) return null;
+    return coloniasCalculadas.find((c) => c.nombre === nombreSeleccionado) || null;
+  }, [nombreSeleccionado, coloniasCalculadas]);
+
+  const total = seleccionada
+    ? seleccionada.precio + (fueraDeHorario ? CARGO_FUERA_HORARIO : 0)
+    : 0;
+
+  const solicitarAutorizacion = (accion: 'EDITAR' | 'AGREGAR' | 'PRECIOS') => {
+    setPasswordInput('');
+    setAccionPendiente(accion);
+    setShowPasswordModal(true);
+  };
+
+  const verificarPassword = () => {
+    if (passwordInput === ADMIN_PASSWORD) {
+      setShowPasswordModal(false);
+      setPasswordInput('');
+      if (accionPendiente === 'EDITAR' && seleccionada) {
+        setZonaTemporal(seleccionada.zonaId);
+        setShowEditModal(true);
+      } else if (accionPendiente === 'AGREGAR') {
+        setShowAddModal(true);
+      } else if (accionPendiente === 'PRECIOS') {
+        const iniciales: Record<string, string> = {};
+        LISTA_ZONAS_EDITABLES.forEach((z) => {
+          iniciales[z.id] = String(preciosCustom[z.id] ?? z.precio);
+        });
+        setPreciosEditando(iniciales as Record<ZonaId, string>);
+        setShowPricesModal(true);
+      }
+      setAccionPendiente(null);
+    } else {
+      Toast.show({ type: 'error', text1: 'Acceso denegado', text2: 'Contraseña incorrecta' });
+      setPasswordInput('');
+    }
+  };
+
+  const guardarEdicionZona = async () => {
+    if (!seleccionada) return;
+    const overrideKey = `${sucursalKey}::${seleccionada.nombre}`;
+    try {
+      const nuevosOverrides = { ...overrides, [overrideKey]: zonaTemporal };
+      setOverrides(nuevosOverrides);
+      await AsyncStorage.setItem(STORAGE_OVERRIDES_KEY, JSON.stringify(nuevosOverrides));
+      setShowEditModal(false);
+
+      if (supabase) {
+        await supabase.from('zonas_overrides').upsert({
+          id: overrideKey,
+          sucursal_key: sucursalKey,
+          colonia_nombre: seleccionada.nombre,
+          zona_id: zonaTemporal,
+          updated_at: new Date().toISOString(),
+        });
+      }
+      Toast.show({ type: 'success', text1: 'Zona actualizada', text2: 'Sincronizada en la nube' });
+    } catch (error) {
+      Toast.show({ type: 'info', text1: 'Guardado localmente' });
+    }
+  };
+
+  const restablecerZonaAutomatica = async () => {
+    if (!seleccionada) return;
+    const overrideKey = `${sucursalKey}::${seleccionada.nombre}`;
+    try {
+      const nuevosOverrides = { ...overrides };
+      delete nuevosOverrides[overrideKey];
+      setOverrides(nuevosOverrides);
+      await AsyncStorage.setItem(STORAGE_OVERRIDES_KEY, JSON.stringify(nuevosOverrides));
+      setShowEditModal(false);
+
+      if (supabase) {
+        await supabase.from('zonas_overrides').delete().eq('id', overrideKey);
+      }
+      Toast.show({ type: 'info', text1: 'Zona restablecida a cálculo automático' });
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const guardarNuevaColonia = async () => {
+    const nombreLimpio = nuevaColoniaNombre.trim();
+    if (!nombreLimpio) {
+      Alert.alert('Atención', 'Escribe el nombre de la colonia.');
+      return;
+    }
+    const existe = coloniasCalculadas.some((c) => normalizar(c.nombre) === normalizar(nombreLimpio));
+    if (existe) {
+      Alert.alert('Duplicado', 'Esa colonia ya existe en el listado.');
+      return;
+    }
+
+    try {
+      const nuevaBase: ColoniaBase = {
+        nombre: nombreLimpio,
+        lat: 19.831218,
+        lng: -90.534602,
+        zonaFija: nuevaColoniaZona,
+      };
+      const listaActualizada = [...customColonias, nuevaBase];
+      setCustomColonias(listaActualizada);
+      await AsyncStorage.setItem(STORAGE_CUSTOM_COLONIAS_KEY, JSON.stringify(listaActualizada));
+
+      const overrideKey = `${sucursalKey}::${nombreLimpio}`;
+      const nuevosOverrides = { ...overrides, [overrideKey]: nuevaColoniaZona };
+      setOverrides(nuevosOverrides);
+      await AsyncStorage.setItem(STORAGE_OVERRIDES_KEY, JSON.stringify(nuevosOverrides));
+
+      setNuevaColoniaNombre('');
+      setShowAddModal(false);
+      setBusqueda(nombreLimpio);
+      setNombreSeleccionado(nombreLimpio);
+
+      if (supabase) {
+        await Promise.all([
+          supabase.from('colonias_custom').upsert({
+            nombre: nombreLimpio,
+            lat: 19.831218,
+            lng: -90.534602,
+            zona_fija: nuevaColoniaZona,
+          }),
+          supabase.from('zonas_overrides').upsert({
+            id: overrideKey,
+            sucursal_key: sucursalKey,
+            colonia_nombre: nombreLimpio,
+            zona_id: nuevaColoniaZona,
+            updated_at: new Date().toISOString(),
+          }),
+        ]);
+      }
+      Toast.show({ type: 'success', text1: 'Colonia agregada y sincronizada' });
+    } catch (error) {
+      Toast.show({ type: 'info', text1: 'Guardada localmente' });
+    }
+  };
+
+  const guardarPreciosZonas = async () => {
+    try {
+      const nuevosPrecios: Partial<Record<ZonaId, number>> = {};
+      const filasUpsert: any[] = [];
+
+      LISTA_ZONAS_EDITABLES.forEach((z) => {
+        const valorNumerico = parseInt(preciosEditando[z.id], 10);
+        const precioFinal = !isNaN(valorNumerico) && valorNumerico > 0 ? valorNumerico : z.precio;
+        nuevosPrecios[z.id] = precioFinal;
+        filasUpsert.push({
+          zona_id: z.id,
+          precio: precioFinal,
+          updated_at: new Date().toISOString(),
+        });
+      });
+
+      setPreciosCustom(nuevosPrecios);
+      await AsyncStorage.setItem(STORAGE_PRECIOS_KEY, JSON.stringify(nuevosPrecios));
+      setShowPricesModal(false);
+
+      if (supabase) {
+        await supabase.from('zonas_precios').upsert(filasUpsert);
+      }
+      Toast.show({ type: 'success', text1: 'Tarifas actualizadas y sincronizadas' });
+    } catch (error) {
+      Toast.show({ type: 'info', text1: 'Guardado localmente' });
+    }
+  };
+
+
+  return (
+    <View style={stylesZoneCalculator.container}>
+      <View style={stylesZoneCalculator.sucursalBanner}>
+        <View style={stylesZoneCalculator.sucursalInfo}>
+          <MaterialCommunityIcons name="hospital-building" size={20} color="#006064" />
+          <Text style={stylesZoneCalculator.sucursalText} numberOfLines={1}>
+            Salida: {sucursalNombre}
+          </Text>
+          {isSyncing && <ActivityIndicator size="small" color="#05aaca" style={{ marginRight: 6 }} />}
+        </View>
+
+        <TouchableOpacity
+          style={[stylesZoneCalculator.addButton, { marginRight: 6, backgroundColor: '#2f3640' }]}
+          onPress={() => solicitarAutorizacion('PRECIOS')}
+        >
+          <Ionicons name="pricetag" size={14} color="#fff" />
+          <Text style={stylesZoneCalculator.addButtonText}>Precios</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={stylesZoneCalculator.addButton}
+          onPress={() => solicitarAutorizacion('AGREGAR')}
+        >
+          <Ionicons name="add" size={16} color="#fff" />
+          <Text style={stylesZoneCalculator.addButtonText}>Nueva</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={stylesZoneCalculator.label}>Buscar Colonia o Localidad</Text>
+
+      <View style={stylesZoneCalculator.inputContainer}>
+        <Ionicons name="search" size={20} color="#7f8c8d" style={{ marginRight: 8 }} />
+        <TextInput
+          style={stylesZoneCalculator.input}
+          placeholder="Ej. Santa Ana, Prado, Lerma, Kalá..."
+          value={busqueda}
+          onChangeText={(texto) => {
+            setBusqueda(texto);
+            setNombreSeleccionado(null);
+          }}
+        />
+        {busqueda.length > 0 && (
+          <TouchableOpacity onPress={() => { setBusqueda(''); setNombreSeleccionado(null); }}>
+            <Ionicons name="close-circle" size={20} color="#95a5a6" />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {!seleccionada && filtradas.length > 0 && (
+        <FlatList
+          data={filtradas}
+          keyExtractor={(item) => item.nombre}
+          style={stylesZoneCalculator.listaSugerencias}
+          keyboardShouldPersistTaps="handled"
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              style={stylesZoneCalculator.opcionItem}
+              onPress={() => {
+                setNombreSeleccionado(item.nombre);
+                setBusqueda(item.nombre);
+              }}
+            >
+              <Text style={stylesZoneCalculator.opcionNombre}>{item.nombre}</Text>
+              <View style={stylesZoneCalculator.opcionMeta}>
+                <Text style={stylesZoneCalculator.opcionZona}>{item.zonaNombre}</Text>
+                <Text style={stylesZoneCalculator.opcionKm}>~{item.km} km</Text>
+              </View>
+            </TouchableOpacity>
+          )}
+        />
+      )}
+
+      {seleccionada && (
+        <View style={stylesZoneCalculator.cardResultado}>
+          <Text style={stylesZoneCalculator.coloniaTitulo}>{seleccionada.nombre}</Text>
+          <Text style={stylesZoneCalculator.distanciaSub}>
+            Distancia aprox. desde clínica: {seleccionada.km} km
+          </Text>
+
+          <View style={stylesZoneCalculator.zonaRow}>
+            <View style={stylesZoneCalculator.badgeZona}>
+              <Text style={stylesZoneCalculator.textoZona}>{seleccionada.zonaNombre}</Text>
+            </View>
+            <TouchableOpacity
+              style={stylesZoneCalculator.editZonaBtn}
+              onPress={() => solicitarAutorizacion('EDITAR')}
+            >
+              <Ionicons name="pencil" size={14} color="#2f3640" />
+              <Text style={stylesZoneCalculator.editZonaText}>Editar zona</Text>
+            </TouchableOpacity>
+          </View>
+
+          {seleccionada.editadaManualmente && (
+            <Text style={stylesZoneCalculator.manualTag}>
+              ✎ Zona ajustada manualmente (sincronizada)
+            </Text>
+          )}
+
+          <View style={stylesZoneCalculator.switchRow}>
+            <Text style={stylesZoneCalculator.switchTexto}>
+              Servicio fuera de horario (+${CARGO_FUERA_HORARIO} tiempo extra chofer)
+            </Text>
+            <Switch
+              value={fueraDeHorario}
+              onValueChange={setFueraDeHorario}
+              trackColor={{ false: '#dcdde1', true: '#05aaca' }}
+            />
+          </View>
+
+          <Text style={stylesZoneCalculator.precioTotal}>${total} MXN</Text>
+          {fueraDeHorario && (
+            <Text style={stylesZoneCalculator.desgloseTexto}>
+              Tarifa base ${seleccionada.precio} + ${CARGO_FUERA_HORARIO} tiempo extra
+            </Text>
+          )}
+
+          {seleccionada.condicion && (
+            <View style={stylesZoneCalculator.alertaBox}>
+              <Text style={stylesZoneCalculator.alertaTexto}>⚠️ {seleccionada.condicion}</Text>
+            </View>
+          )}
+        </View>
+      )}
+      <Modal visible={showEditModal} transparent animationType="fade">
+        <View style={stylesZoneCalculator.modalOverlay}>
+          <View style={stylesZoneCalculator.modalContent}>
+            <Text style={stylesZoneCalculator.modalTitle}>Editar Zona</Text>
+            <Text style={stylesZoneCalculator.modalSubtitle}>
+              {seleccionada?.nombre} (desde {sucursalNombre})
+            </Text>
+            <ScrollView>
+              {LISTA_ZONAS_EDITABLES.map((z) => (
+                <TouchableOpacity
+                  key={z.id}
+                  style={[
+                    stylesZoneCalculator.zonaOptionBtn,
+                    zonaTemporal === z.id && stylesZoneCalculator.zonaOptionSelected,
+                  ]}
+                  onPress={() => setZonaTemporal(z.id)}
+                >
+                  <Text style={stylesZoneCalculator.zonaOptionName}>{z.nombre}</Text>
+                  <Text style={stylesZoneCalculator.zonaOptionPrice}>
+                    ${preciosCustom[z.id] ?? z.precio}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <View style={stylesZoneCalculator.modalActions}>
+              {seleccionada?.editadaManualmente && (
+                <TouchableOpacity style={stylesZoneCalculator.btnSecundario} onPress={restablecerZonaAutomatica}>
+                  <Text style={stylesZoneCalculator.btnSecundarioText}>Automática</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity style={stylesZoneCalculator.btnSecundario} onPress={() => setShowEditModal(false)}>
+                <Text style={stylesZoneCalculator.btnSecundarioText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={stylesZoneCalculator.btnPrimario} onPress={guardarEdicionZona}>
+                <Text style={stylesZoneCalculator.btnPrimarioText}>Guardar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showAddModal} transparent animationType="fade">
+        <View style={stylesZoneCalculator.modalOverlay}>
+          <View style={stylesZoneCalculator.modalContent}>
+            <Text style={stylesZoneCalculator.modalTitle}>Agregar Nueva Colonia</Text>
+            <Text style={stylesZoneCalculator.modalSubtitle}>Se sincronizará para {sucursalNombre}</Text>
+            <TextInput
+              style={stylesZoneCalculator.modalInput}
+              placeholder="Nombre de la colonia o fraccionamiento"
+              value={nuevaColoniaNombre}
+              onChangeText={setNuevaColoniaNombre}
+            />
+            <ScrollView>
+              {LISTA_ZONAS_EDITABLES.map((z) => (
+                <TouchableOpacity
+                  key={z.id}
+                  style={[
+                    stylesZoneCalculator.zonaOptionBtn,
+                    nuevaColoniaZona === z.id && stylesZoneCalculator.zonaOptionSelected,
+                  ]}
+                  onPress={() => setNuevaColoniaZona(z.id)}
+                >
+                  <Text style={stylesZoneCalculator.zonaOptionName}>{z.nombre}</Text>
+                  <Text style={stylesZoneCalculator.zonaOptionPrice}>
+                    ${preciosCustom[z.id] ?? z.precio}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <View style={stylesZoneCalculator.modalActions}>
+              <TouchableOpacity style={stylesZoneCalculator.btnSecundario} onPress={() => setShowAddModal(false)}>
+                <Text style={stylesZoneCalculator.btnSecundarioText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={stylesZoneCalculator.btnPrimario} onPress={guardarNuevaColonia}>
+                <Text style={stylesZoneCalculator.btnPrimarioText}>Agregar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showPricesModal} transparent animationType="fade">
+        <View style={stylesZoneCalculator.modalOverlay}>
+          <View style={stylesZoneCalculator.modalContent}>
+            <Text style={stylesZoneCalculator.modalTitle}>Editar Tarifas por Zona</Text>
+            <Text style={stylesZoneCalculator.modalSubtitle}>Aplica a todas las sucursales</Text>
+            <ScrollView>
+              {LISTA_ZONAS_EDITABLES.map((z) => (
+                <View key={z.id} style={[stylesZoneCalculator.zonaOptionBtn, { paddingVertical: 8 }]}>
+                  <Text style={[stylesZoneCalculator.zonaOptionName, { flex: 1 }]}>{z.nombre}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text style={{ fontWeight: 'bold', marginRight: 4, color: '#27ae60' }}>$</Text>
+                    <TextInput
+                      style={{
+                        borderWidth: 1,
+                        borderColor: '#dcdde1',
+                        borderRadius: 6,
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        width: 75,
+                        textAlign: 'right',
+                        fontWeight: 'bold',
+                      }}
+                      keyboardType="numeric"
+                      value={preciosEditando[z.id] || ''}
+                      onChangeText={(val) => setPreciosEditando((prev) => ({ ...prev, [z.id]: val }))}
+                    />
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+            <View style={stylesZoneCalculator.modalActions}>
+              <TouchableOpacity style={stylesZoneCalculator.btnSecundario} onPress={() => setShowPricesModal(false)}>
+                <Text style={stylesZoneCalculator.btnSecundarioText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={stylesZoneCalculator.btnPrimario} onPress={guardarPreciosZonas}>
+                <Text style={stylesZoneCalculator.btnPrimarioText}>Guardar Tarifas</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showPasswordModal} transparent animationType="fade">
+        <View style={stylesZoneCalculator.modalOverlay}>
+          <View style={stylesZoneCalculator.modalContent}>
+            <Text style={stylesZoneCalculator.modalTitle}>Acceso Administrador</Text>
+            <Text style={stylesZoneCalculator.modalSubtitle}>Ingresa la contraseña para continuar</Text>
+            <TextInput
+              style={stylesZoneCalculator.modalInput}
+              placeholder="Contraseña"
+              secureTextEntry
+              keyboardType="numeric"
+              value={passwordInput}
+              onChangeText={setPasswordInput}
+              autoFocus
+            />
+            <View style={stylesZoneCalculator.modalActions}>
+              <TouchableOpacity style={stylesZoneCalculator.btnSecundario} onPress={() => setShowPasswordModal(false)}>
+                <Text style={stylesZoneCalculator.btnSecundarioText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={stylesZoneCalculator.btnPrimario} onPress={verificarPassword}>
+                <Text style={stylesZoneCalculator.btnPrimarioText}>Autorizar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Toast />
+    </View>
+  );
+};

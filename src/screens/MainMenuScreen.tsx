@@ -39,7 +39,7 @@ export const MainMenuScreen = () => {
       title: 'Checklist',
       description: 'Realiza y gestiona checklists',
       icon: 'checklist',
-      color: '#4CAF50',
+      color: '#6f3600',
       route: 'Checklist',
     },
     {
@@ -55,7 +55,7 @@ export const MainMenuScreen = () => {
       title: 'Recordatorios',
       description: 'Envío de recordatorios por WhatsApp',
       icon: 'notifications',
-      color: '#2196F3',
+      color: '#4CAF50',
       route: 'Reminders',
     },
     {
@@ -71,8 +71,16 @@ export const MainMenuScreen = () => {
       title: 'Calculadora de Dosis',
       description: 'Calcula tabletas para recetas',
       icon: 'health-and-safety',
-      color: '#9C27B0',
+      color: '#f73a9f',
       route: 'DosageCalculator',
+    },
+    {
+      id: 'zoneCalculator',
+      title: 'Calculadora de Zonas',
+      description: 'Calcula precios por zona',
+      icon: 'location-on',
+      color: '#fccd11',
+      route: 'ZoneCalculator',
     },
     {
       id: 'driveFiles',
@@ -216,6 +224,10 @@ export const MainMenuScreen = () => {
         navigation.navigate('DosageCalculator', { sucursalKey: sucursalKey });
         break;
 
+      case 'ZoneCalculator':
+        navigation.navigate('ZoneCalculator', { sucursalKey: sucursalKey });
+        break;
+      
       case'DriveFiles':
         navigation.navigate('DriveFiles', { sucursalKey: sucursalKey });
         break;
