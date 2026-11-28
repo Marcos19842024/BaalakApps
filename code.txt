@@ -1,1 +1,13 @@
 eas build --platform android --profile preview
+
+npx mapshaper /Users/marcos/Downloads/04_campeche/conjunto_de_datos/04as.shp \
+  -filter 'NOM_MUN == "Campeche"' \
+  -points centroid \
+  -o format=geojson colonias_puntos.json
+
+
+npx mapshaper /Users/marcos/Downloads/04_campeche/conjunto_de_datos/04as.shp encoding=utf8 \
+  -filter 'cve_mun == "002"' \
+  -proj wgs84 \
+  -simplify 15% keep-shapes \
+  -o format=geojson assets/colonias_poligonos.json

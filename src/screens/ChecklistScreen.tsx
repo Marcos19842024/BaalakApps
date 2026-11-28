@@ -73,7 +73,7 @@ export const ChecklistScreen = () => {
   const areasScrollViewRef = useRef<ScrollView>(null);
   const [progress, setProgress] = useState(0);
   const [progressMessage, setProgressMessage] = useState('');
-  const autoSaveTimerRef = useRef<NodeJS.Timeout>(null);
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Solicitar permisos
   useEffect(() => {

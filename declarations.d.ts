@@ -17,3 +17,19 @@ declare module '@react-navigation/native' {
 declare module '@react-navigation/stack' {
   export * from '@react-navigation/stack/lib/typescript/src';
 }
+
+declare const __DEV__: boolean;
+
+declare const require: {
+  (id: string): any;
+};
+
+declare module '*.png' {
+  const value: any;
+  export default value;
+}
+
+declare module '*.jpg' {
+  const value: any;
+  export default value;
+}

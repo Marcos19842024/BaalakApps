@@ -841,10 +841,11 @@ export const RemindersScreen = () => {
                                     contentContainerStyle={stylesreminders.messagesContent}
                                 >
                                     {selectedCliente.mensajes.map((mensaje) => (
-                                        <MessageBubble
-                                            key={mensaje.id}
-                                            mensaje={mensaje}
-                                        />
+                                        <React.Fragment key={mensaje.id}>
+                                            <MessageBubble
+                                                mensaje={mensaje}
+                                            />
+                                        </React.Fragment>
                                     ))}
                                 </ScrollView>
 

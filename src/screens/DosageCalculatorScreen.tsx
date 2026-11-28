@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import {
-  TextInput,
+  TextInput as PaperTextInput,
   Card,
   RadioButton,
 } from 'react-native-paper';
@@ -20,6 +20,7 @@ export const DosageCalculatorScreen: React.FC = () => {
   const [duracion, setDuracion] = useState<string>('5');
   const [totalTabletas, setTotalTabletas] = useState<number | null>(null);
   const [detalle, setDetalle] = useState<string>('');
+  const TextInput = PaperTextInput as React.ComponentType<any>;
 
   // Valores decimales de cada fracción
   const dosisValues: Record<DosisType, number> = {

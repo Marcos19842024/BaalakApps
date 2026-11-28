@@ -286,3 +286,17 @@ export const stylesZoneCalculator = StyleSheet.create({
     fontWeight: 'bold',
   },
 });
+
+export const botonFlotanteEstilo = {
+  width: 40,
+  height: 40,
+  borderRadius: 20,
+  backgroundColor: 'rgba(255, 255, 255, 0.95)',
+  justifyContent: 'center' as const,
+  alignItems: 'center' as const,
+  elevation: 4,
+  shadowColor: '#000',
+  shadowOffset: { width: 0, height: 2 },
+  shadowOpacity: 0.22,
+  shadowRadius: 2.5,
+};

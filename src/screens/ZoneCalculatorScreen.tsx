@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
   TextInput,
-  FlatList,
   TouchableOpacity,
   Switch,
   Modal,
@@ -16,18 +15,24 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Toast from 'react-native-toast-message';
-
+import MapView, { Marker, Circle, Geojson, MapPressEvent, Region } from 'react-native-maps';
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
+import { point } from '@turf/helpers';
 import supabase from 'src/utils/supabaseConfig';
 import { RootStackParamList } from 'src/types/navigation';
-import { SUCURSALES, SucursalType } from 'src/types/sucursal';
+import { SUCURSALES, SucursalType, CLINICA_COORDENADAS, calcularDistancia } from 'src/types/sucursal';
 import {
   COLONIAS_BASE_CAMPECHE,
   CARGO_FUERA_HORARIO,
   LISTA_ZONAS_EDITABLES,
   calcularColoniaParaSucursal,
 } from 'src/utils/coloniasData';
-import { stylesZoneCalculator } from 'src/styles/zoneCalculator';
+import { COLONIAS_INEGI_CAMPECHE } from 'src/utils/coloniasInegi';
+import coloniasPoligonos from 'assets/colonias_poligonos.json';
+import { botonFlotanteEstilo, stylesZoneCalculator } from 'src/styles/zoneCalculator';
 import { ZonaId, ColoniaBase, ColoniaCalculada } from 'src/types/zoneCalculator';
+import * as Location from 'expo-location';
+
 
 type ZoneCalculatorRouteProp = RouteProp<RootStackParamList, 'ZoneCalculator'>;
 
@@ -35,6 +40,7 @@ const ADMIN_PASSWORD = '240608';
 const STORAGE_OVERRIDES_KEY = '@baalak_zonas_overrides_v1';
 const STORAGE_CUSTOM_COLONIAS_KEY = '@baalak_colonias_custom_v1';
 const STORAGE_PRECIOS_KEY = '@baalak_zonas_precios_v1';
+const RADIOS_METROS = [];
 
 const normalizar = (texto: string): string =>
   texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -43,9 +49,13 @@ export const ZoneCalculatorScreen: React.FC = () => {
   const route = useRoute<ZoneCalculatorRouteProp>();
   const sucursalKey = (route.params?.sucursalKey as SucursalType) || 'BAALAK_CENTRAL';
   const sucursalNombre = SUCURSALES[sucursalKey] || SUCURSALES.BAALAK_CENTRAL;
+  const origenClinica = CLINICA_COORDENADAS[sucursalKey] || CLINICA_COORDENADAS.BAALAK_CENTRAL;
+
+  const mapRef = useRef<MapView | null>(null);
 
   const [busqueda, setBusqueda] = useState<string>('');
   const [nombreSeleccionado, setNombreSeleccionado] = useState<string | null>(null);
+  const [pinTocado, setPinTocado] = useState<{ latitude: number; longitude: number } | null>(null);
   const [fueraDeHorario, setFueraDeHorario] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
@@ -66,6 +76,15 @@ export const ZoneCalculatorScreen: React.FC = () => {
 
   const [showPricesModal, setShowPricesModal] = useState<boolean>(false);
   const [preciosEditando, setPreciosEditando] = useState<Record<ZonaId, string>>({} as Record<ZonaId, string>);
+
+  const [mapaAmpliado, setMapaAmpliado] = useState<boolean>(false);
+  const [cargandoGps, setCargandoGps] = useState<boolean>(false);
+  const [regionActual, setRegionActual] = useState<Region>({
+    latitude: origenClinica.latitude,
+    longitude: origenClinica.longitude,
+    latitudeDelta: 0.04,
+    longitudeDelta: 0.04,
+  });
 
   useEffect(() => {
     inicializarDatos();
@@ -131,14 +150,20 @@ export const ZoneCalculatorScreen: React.FC = () => {
       setIsSyncing(false);
     }
   };
+
+  // Combinar catálogo INEGI (o base) + colonias personalizadas
+  const catalogoBase = useMemo(() => {
+    const base = COLONIAS_INEGI_CAMPECHE?.length > 0 ? COLONIAS_INEGI_CAMPECHE : COLONIAS_BASE_CAMPECHE;
+    return [...base, ...customColonias];
+  }, [customColonias]);
+
   const coloniasCalculadas = useMemo(() => {
-    const todasBase = [...COLONIAS_BASE_CAMPECHE, ...customColonias];
-    return todasBase.map((col) => {
+    return catalogoBase.map((col) => {
       const overrideKey = `${sucursalKey}::${col.nombre}`;
       const zonaManual = overrides[overrideKey];
       return calcularColoniaParaSucursal(col, sucursalKey, zonaManual, preciosCustom);
     });
-  }, [sucursalKey, overrides, customColonias, preciosCustom]);
+  }, [catalogoBase, sucursalKey, overrides, preciosCustom]);
 
   const filtradas = useMemo(() => {
     if (busqueda.trim() === '') return [];
@@ -156,6 +181,128 @@ export const ZoneCalculatorScreen: React.FC = () => {
   const total = seleccionada
     ? seleccionada.precio + (fueraDeHorario ? CARGO_FUERA_HORARIO : 0)
     : 0;
+
+  const poligonoSeleccionadoGeoJson = useMemo(() => {
+    if (!seleccionada || !coloniasPoligonos?.features) return null;
+    const feat = (coloniasPoligonos as any).features.find(
+      (f: any) => f.properties?.nombreFormateado === seleccionada.nombre
+    );
+    return feat ? { type: 'FeatureCollection', features: [feat] } : null;
+  }, [seleccionada]);
+
+  const destinoCoords = useMemo(() => {
+    if (pinTocado) return pinTocado;
+    if (!seleccionada) return null;
+    const base = catalogoBase.find((c) => c.nombre === seleccionada.nombre);
+    return base ? { latitude: base.lat, longitude: base.lng } : null;
+  }, [seleccionada, pinTocado, catalogoBase]);
+
+  const seleccionarColoniaDeLista = (nombre: string) => {
+    setPinTocado(null);
+    setNombreSeleccionado(nombre);
+    setBusqueda(nombre);
+    setRegionActual
+
+    const base = catalogoBase.find((c) => c.nombre === nombre);
+    if (base && mapRef.current) {
+      mapRef.current.animateToRegion(
+        {
+          latitude: base.lat,
+          longitude: base.lng,
+          latitudeDelta: 0.025,
+          longitudeDelta: 0.025,
+        },
+        450
+      );
+    }
+  };
+
+  // Acercar (+) o Alejar (-) manteniendo el centro actual
+  const cambiarZoom = (factor: number) => {
+    const nuevaRegion: Region = {
+      ...regionActual,
+      latitudeDelta: Math.min(Math.max(regionActual.latitudeDelta * factor, 0.003), 0.5),
+      longitudeDelta: Math.min(Math.max(regionActual.longitudeDelta * factor, 0.003), 0.5),
+    };
+    setRegionActual(nuevaRegion);
+    mapRef.current?.animateToRegion(nuevaRegion, 250);
+  };
+
+  // Centrar la cámara en el GPS actual (solo vista, sin cotizar)
+  const centrarEnMiUbicacion = async () => {
+    try {
+      setCargandoGps(true);
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permiso denegado', 'Activa los permisos de ubicación para usar el GPS.');
+        return;
+      }
+
+      const posicion = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+
+      const { latitude, longitude } = posicion.coords;
+      const nuevaRegion: Region = {
+        latitude,
+        longitude,
+        latitudeDelta: 0.015,
+        longitudeDelta: 0.015,
+      };
+
+      setRegionActual(nuevaRegion);
+      mapRef.current?.animateToRegion(nuevaRegion, 500);
+    } catch (error) {
+      Toast.show({ type: 'error', text1: 'Error GPS', text2: 'No se pudo obtener tu ubicación' });
+    } finally {
+      setCargandoGps(false);
+    }
+  };
+
+  // 2. Volver a centrar la vista en la clínica de salida
+  const centrarEnClinica = () => {
+    const regionClinica: Region = {
+      latitude: origenClinica.latitude,
+      longitude: origenClinica.longitude,
+      latitudeDelta: 0.04,
+      longitudeDelta: 0.04,
+    };
+    setRegionActual(regionClinica);
+    mapRef.current?.animateToRegion(regionClinica, 450);
+  };
+
+  const manejarToqueMapa = (e: MapPressEvent) => {
+    const { latitude, longitude } = e.nativeEvent.coordinate;
+    setPinTocado({ latitude, longitude });
+
+    const punto = point([longitude, latitude]);
+    const poligonoEncontrado = (coloniasPoligonos as any)?.features?.find((feat: any) =>
+      booleanPointInPolygon(punto, feat)
+    );
+
+    if (poligonoEncontrado?.properties?.nombreFormateado) {
+      const nombreCol = poligonoEncontrado.properties.nombreFormateado;
+      setNombreSeleccionado(nombreCol);
+      setBusqueda(nombreCol);
+      return;
+    }
+
+    let masCercana: ColoniaCalculada | null = null;
+    let minDist = Infinity;
+
+    catalogoBase.forEach((col) => {
+      const d = calcularDistancia({ latitude, longitude }, { latitude: col.lat, longitude: col.lng });
+      if (d < minDist) {
+        minDist = d;
+        masCercana = coloniasCalculadas.find((c) => c.nombre === col.nombre) || null;
+      }
+    });
+
+    if (masCercana) {
+      setNombreSeleccionado((masCercana as ColoniaCalculada).nombre);
+      setBusqueda((masCercana as ColoniaCalculada).nombre);
+    }
+  };
 
   const solicitarAutorizacion = (accion: 'EDITAR' | 'AGREGAR' | 'PRECIOS') => {
     setPasswordInput('');
@@ -243,10 +390,13 @@ export const ZoneCalculatorScreen: React.FC = () => {
     }
 
     try {
+      const latNueva = pinTocado?.latitude ?? origenClinica.latitude;
+      const lngNueva = pinTocado?.longitude ?? origenClinica.longitude;
+
       const nuevaBase: ColoniaBase = {
         nombre: nombreLimpio,
-        lat: 19.831218,
-        lng: -90.534602,
+        lat: latNueva,
+        lng: lngNueva,
         zonaFija: nuevaColoniaZona,
       };
       const listaActualizada = [...customColonias, nuevaBase];
@@ -267,8 +417,8 @@ export const ZoneCalculatorScreen: React.FC = () => {
         await Promise.all([
           supabase.from('colonias_custom').upsert({
             nombre: nombreLimpio,
-            lat: 19.831218,
-            lng: -90.534602,
+            lat: latNueva,
+            lng: lngNueva,
             zona_fija: nuevaColoniaZona,
           }),
           supabase.from('zonas_overrides').upsert({
@@ -315,130 +465,269 @@ export const ZoneCalculatorScreen: React.FC = () => {
     }
   };
 
-
   return (
     <View style={stylesZoneCalculator.container}>
-      <View style={stylesZoneCalculator.sucursalBanner}>
-        <View style={stylesZoneCalculator.sucursalInfo}>
-          <MaterialCommunityIcons name="hospital-building" size={20} color="#006064" />
-          <Text style={stylesZoneCalculator.sucursalText} numberOfLines={1}>
-            Salida: {sucursalNombre}
-          </Text>
-          {isSyncing && <ActivityIndicator size="small" color="#05aaca" style={{ marginRight: 6 }} />}
+      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <View style={stylesZoneCalculator.sucursalBanner}>
+          <View style={stylesZoneCalculator.sucursalInfo}>
+            <MaterialCommunityIcons name="hospital-building" size={20} color="#006064" />
+            <Text style={stylesZoneCalculator.sucursalText} numberOfLines={1}>
+              Salida: {sucursalNombre}
+            </Text>
+            {isSyncing && <ActivityIndicator size="small" color="#05aaca" style={{ marginRight: 6 }} />}
+          </View>
+
+          <TouchableOpacity
+            style={[stylesZoneCalculator.addButton, { marginRight: 6, backgroundColor: '#2f3640' }]}
+            onPress={() => solicitarAutorizacion('PRECIOS')}
+          >
+            <Ionicons name="pricetag" size={14} color="#fff" />
+            <Text style={stylesZoneCalculator.addButtonText}>Precios</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={stylesZoneCalculator.addButton}
+            onPress={() => solicitarAutorizacion('AGREGAR')}
+          >
+            <Ionicons name="add" size={16} color="#fff" />
+            <Text style={stylesZoneCalculator.addButtonText}>Nueva</Text>
+          </TouchableOpacity>
         </View>
 
-        <TouchableOpacity
-          style={[stylesZoneCalculator.addButton, { marginRight: 6, backgroundColor: '#2f3640' }]}
-          onPress={() => solicitarAutorizacion('PRECIOS')}
-        >
-          <Ionicons name="pricetag" size={14} color="#fff" />
-          <Text style={stylesZoneCalculator.addButtonText}>Precios</Text>
-        </TouchableOpacity>
+        <Text style={stylesZoneCalculator.label}>Buscar Colonia o Tocar el Mapa</Text>
 
-        <TouchableOpacity
-          style={stylesZoneCalculator.addButton}
-          onPress={() => solicitarAutorizacion('AGREGAR')}
-        >
-          <Ionicons name="add" size={16} color="#fff" />
-          <Text style={stylesZoneCalculator.addButtonText}>Nueva</Text>
-        </TouchableOpacity>
-      </View>
-
-      <Text style={stylesZoneCalculator.label}>Buscar Colonia o Localidad</Text>
-
-      <View style={stylesZoneCalculator.inputContainer}>
-        <Ionicons name="search" size={20} color="#7f8c8d" style={{ marginRight: 8 }} />
-        <TextInput
-          style={stylesZoneCalculator.input}
-          placeholder="Ej. Santa Ana, Prado, Lerma, Kalá..."
-          value={busqueda}
-          onChangeText={(texto) => {
-            setBusqueda(texto);
-            setNombreSeleccionado(null);
-          }}
-        />
-        {busqueda.length > 0 && (
-          <TouchableOpacity onPress={() => { setBusqueda(''); setNombreSeleccionado(null); }}>
-            <Ionicons name="close-circle" size={20} color="#95a5a6" />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {!seleccionada && filtradas.length > 0 && (
-        <FlatList
-          data={filtradas}
-          keyExtractor={(item) => item.nombre}
-          style={stylesZoneCalculator.listaSugerencias}
-          keyboardShouldPersistTaps="handled"
-          renderItem={({ item }) => (
+        <View style={stylesZoneCalculator.inputContainer}>
+          <View style={{ marginRight: 8 }}>
+            <Ionicons name="search" size={20} color="#7f8c8d" />
+          </View>
+          <TextInput
+            style={stylesZoneCalculator.input}
+            placeholder="Ej. Santa Ana, Prado, Lerma, Kalá..."
+            value={busqueda}
+            onChangeText={(texto) => {
+              setBusqueda(texto);
+              setNombreSeleccionado(null);
+            }}
+          />
+          {busqueda.length > 0 && (
             <TouchableOpacity
-              style={stylesZoneCalculator.opcionItem}
               onPress={() => {
-                setNombreSeleccionado(item.nombre);
-                setBusqueda(item.nombre);
+                setBusqueda('');
+                setNombreSeleccionado(null);
+                setPinTocado(null);
               }}
             >
-              <Text style={stylesZoneCalculator.opcionNombre}>{item.nombre}</Text>
-              <View style={stylesZoneCalculator.opcionMeta}>
-                <Text style={stylesZoneCalculator.opcionZona}>{item.zonaNombre}</Text>
-                <Text style={stylesZoneCalculator.opcionKm}>~{item.km} km</Text>
-              </View>
+              <Ionicons name="close-circle" size={20} color="#95a5a6" />
             </TouchableOpacity>
-          )}
-        />
-      )}
-
-      {seleccionada && (
-        <View style={stylesZoneCalculator.cardResultado}>
-          <Text style={stylesZoneCalculator.coloniaTitulo}>{seleccionada.nombre}</Text>
-          <Text style={stylesZoneCalculator.distanciaSub}>
-            Distancia aprox. desde clínica: {seleccionada.km} km
-          </Text>
-
-          <View style={stylesZoneCalculator.zonaRow}>
-            <View style={stylesZoneCalculator.badgeZona}>
-              <Text style={stylesZoneCalculator.textoZona}>{seleccionada.zonaNombre}</Text>
-            </View>
-            <TouchableOpacity
-              style={stylesZoneCalculator.editZonaBtn}
-              onPress={() => solicitarAutorizacion('EDITAR')}
-            >
-              <Ionicons name="pencil" size={14} color="#2f3640" />
-              <Text style={stylesZoneCalculator.editZonaText}>Editar zona</Text>
-            </TouchableOpacity>
-          </View>
-
-          {seleccionada.editadaManualmente && (
-            <Text style={stylesZoneCalculator.manualTag}>
-              ✎ Zona ajustada manualmente (sincronizada)
-            </Text>
-          )}
-
-          <View style={stylesZoneCalculator.switchRow}>
-            <Text style={stylesZoneCalculator.switchTexto}>
-              Servicio fuera de horario (+${CARGO_FUERA_HORARIO} tiempo extra chofer)
-            </Text>
-            <Switch
-              value={fueraDeHorario}
-              onValueChange={setFueraDeHorario}
-              trackColor={{ false: '#dcdde1', true: '#05aaca' }}
-            />
-          </View>
-
-          <Text style={stylesZoneCalculator.precioTotal}>${total} MXN</Text>
-          {fueraDeHorario && (
-            <Text style={stylesZoneCalculator.desgloseTexto}>
-              Tarifa base ${seleccionada.precio} + ${CARGO_FUERA_HORARIO} tiempo extra
-            </Text>
-          )}
-
-          {seleccionada.condicion && (
-            <View style={stylesZoneCalculator.alertaBox}>
-              <Text style={stylesZoneCalculator.alertaTexto}>⚠️ {seleccionada.condicion}</Text>
-            </View>
           )}
         </View>
-      )}
+
+        {!seleccionada && filtradas.length > 0 && (
+          <View style={stylesZoneCalculator.listaSugerencias}>
+            {filtradas.slice(0, 8).map((item) => (
+              <TouchableOpacity
+                key={item.nombre}
+                style={stylesZoneCalculator.opcionItem}
+                onPress={() => seleccionarColoniaDeLista(item.nombre)}
+              >
+                <Text style={stylesZoneCalculator.opcionNombre}>{item.nombre}</Text>
+                <View style={stylesZoneCalculator.opcionMeta}>
+                  <Text style={stylesZoneCalculator.opcionZona}>{item.zonaNombre}</Text>
+                  <Text style={stylesZoneCalculator.opcionKm}>~{item.km} km</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {/* Mapa Interactivo con Polígonos y Anillos de Distancia */}
+        <View
+          style={{
+            height: mapaAmpliado ? 520 : 340,
+            borderRadius: 12,
+            overflow: 'hidden',
+            marginTop: 12,
+            borderWidth: 1,
+            borderColor: '#dcdde1',
+            position: 'relative',
+          }}
+        >
+          <MapView
+            ref={mapRef}
+            style={{ flex: 1 }}
+            initialRegion={regionActual}
+            onRegionChangeComplete={(reg) => setRegionActual(reg)}
+            showsUserLocation={true}
+            showsMyLocationButton={false}
+            onPress={manejarToqueMapa}
+          >
+            {coloniasPoligonos && (
+              <Geojson
+                geojson={coloniasPoligonos as any}
+                strokeColor="rgba(5, 170, 202, 0.28)"
+                fillColor="rgba(5, 170, 202, 0.03)"
+                strokeWidth={1}
+              />
+            )}
+
+            {poligonoSeleccionadoGeoJson && (
+              <Geojson
+                geojson={poligonoSeleccionadoGeoJson as any}
+                strokeColor="#27ae60"
+                fillColor="rgba(39, 174, 96, 0.25)"
+                strokeWidth={2}
+              />
+            )}
+
+            {RADIOS_METROS.map((radio) => (
+              <Circle
+                key={radio}
+                center={origenClinica}
+                radius={radio}
+                strokeColor="rgba(0, 96, 100, 0.25)"
+                fillColor="transparent"
+                strokeWidth={1}
+              />
+            ))}
+
+            <Marker
+              coordinate={origenClinica}
+              title={sucursalNombre}
+              description="Punto de salida"
+              pinColor="#006064"
+            />
+
+            {destinoCoords && (
+              <Marker
+                coordinate={destinoCoords}
+                title={seleccionada?.nombre || 'Destino'}
+                description={seleccionada ? `${seleccionada.zonaNombre} • $${total} MXN` : ''}
+                pinColor="#27ae60"
+              />
+            )}
+          </MapView>
+
+          {/* Botón superior izquierdo: Ampliar / Reducir altura del mapa */}
+          <TouchableOpacity
+            onPress={() => setMapaAmpliado((prev) => !prev)}
+            style={{
+              position: 'absolute',
+              top: 10,
+              left: 10,
+              backgroundColor: 'rgba(255, 255, 255, 0.95)',
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 8,
+              flexDirection: 'row',
+              alignItems: 'center',
+              elevation: 4,
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 1 },
+              shadowOpacity: 0.2,
+              shadowRadius: 2,
+            }}
+          >
+            <Ionicons name={mapaAmpliado ? 'contract' : 'expand'} size={16} color="#006064" />
+            <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#006064', marginLeft: 4 }}>
+              {mapaAmpliado ? 'Reducir' : 'Ampliar'}
+            </Text>
+          </TouchableOpacity>
+
+          {/* Controles derechos: Zoom (+ / -), Clínica y Centrar GPS */}
+          <View style={{ position: 'absolute', right: 10, bottom: 14, gap: 8 }}>
+            {/* Acercar (+) */}
+            <TouchableOpacity
+              onPress={() => cambiarZoom(0.5)}
+              style={botonFlotanteEstilo}
+            >
+              <Ionicons name="add" size={22} color="#2f3640" />
+            </TouchableOpacity>
+
+            {/* Alejar (-) */}
+            <TouchableOpacity
+              onPress={() => cambiarZoom(2)}
+              style={botonFlotanteEstilo}
+            >
+              <Ionicons name="remove" size={22} color="#2f3640" />
+            </TouchableOpacity>
+
+            {/* Centrar en la Clínica */}
+            <TouchableOpacity
+              onPress={centrarEnClinica}
+              style={[botonFlotanteEstilo, { backgroundColor: '#006064' }]}
+            >
+              <MaterialCommunityIcons name="hospital-building" size={20} color="#ffffff" />
+            </TouchableOpacity>
+
+            {/* Centrar en GPS */}
+            <TouchableOpacity
+              onPress={centrarEnMiUbicacion}
+              disabled={cargandoGps}
+              style={[botonFlotanteEstilo, { backgroundColor: '#05aaca' }]}
+            >
+              {cargandoGps ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <Ionicons name="locate" size={20} color="#ffffff" />
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {seleccionada && (
+          <View style={[stylesZoneCalculator.cardResultado, { marginBottom: 30 }]}>
+            <Text style={stylesZoneCalculator.coloniaTitulo}>{seleccionada.nombre}</Text>
+            <Text style={stylesZoneCalculator.distanciaSub}>
+              Distancia aprox. desde clínica: {seleccionada.km} km
+            </Text>
+
+            <View style={stylesZoneCalculator.zonaRow}>
+              <View style={stylesZoneCalculator.badgeZona}>
+                <Text style={stylesZoneCalculator.textoZona}>{seleccionada.zonaNombre}</Text>
+              </View>
+              <TouchableOpacity
+                style={stylesZoneCalculator.editZonaBtn}
+                onPress={() => solicitarAutorizacion('EDITAR')}
+              >
+                <Ionicons name="pencil" size={14} color="#2f3640" />
+                <Text style={stylesZoneCalculator.editZonaText}>Editar zona</Text>
+              </TouchableOpacity>
+            </View>
+
+            {seleccionada.editadaManualmente && (
+              <Text style={stylesZoneCalculator.manualTag}>
+                ✎ Zona ajustada manualmente (sincronizada)
+              </Text>
+            )}
+
+            <View style={stylesZoneCalculator.switchRow}>
+              <Text style={stylesZoneCalculator.switchTexto}>
+                Servicio fuera de horario (+${CARGO_FUERA_HORARIO} tiempo extra chofer)
+              </Text>
+              <Switch
+                value={fueraDeHorario}
+                onValueChange={setFueraDeHorario}
+                trackColor={{ false: '#dcdde1', true: '#05aaca' }}
+              />
+            </View>
+
+            <Text style={stylesZoneCalculator.precioTotal}>${total} MXN</Text>
+            {fueraDeHorario && (
+              <Text style={stylesZoneCalculator.desgloseTexto}>
+                Tarifa base ${seleccionada.precio} + ${CARGO_FUERA_HORARIO} tiempo extra
+              </Text>
+            )}
+
+            {seleccionada.condicion && (
+              <View style={stylesZoneCalculator.alertaBox}>
+                <Text style={stylesZoneCalculator.alertaTexto}>⚠️ {seleccionada.condicion}</Text>
+              </View>
+            )}
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Modales intactos */}
       <Modal visible={showEditModal} transparent animationType="fade">
         <View style={stylesZoneCalculator.modalOverlay}>
           <View style={stylesZoneCalculator.modalContent}>
