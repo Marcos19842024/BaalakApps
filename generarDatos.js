@@ -1,6 +1,6 @@
 const fs = require('fs');
 
-const poligonosPath = 'assets/colonias_poligonos.json';
+const poligonosPath = 'assets/colonias_coatza_poligonos.json';
 const raw = JSON.parse(fs.readFileSync(poligonosPath, 'utf8'));
 
 const ESPECIALES_1 = ['imi', 'hampolol', 'mar azul', 'lerma', 'kila'];

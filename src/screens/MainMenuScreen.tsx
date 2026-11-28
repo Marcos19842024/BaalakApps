@@ -9,7 +9,7 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import Icon from 'react-native-vector-icons/MaterialIcons';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useNavigation } from '@react-navigation/native';
 import * as Updates from 'expo-updates';
 import * as Location from 'expo-location';
@@ -38,7 +38,7 @@ export const MainMenuScreen = () => {
       id: 'checklist',
       title: 'Checklist',
       description: 'Realiza y gestiona checklists',
-      icon: 'checklist',
+      MaterialIcons: 'checklist',
       color: '#6f3600',
       route: 'Checklist',
     },
@@ -46,7 +46,7 @@ export const MainMenuScreen = () => {
       id: 'templateChecklists',
       title: 'Configuración de checklists',
       description: 'Editar áreas y elementos de checklist',
-      icon: 'settings',
+      MaterialIcons: 'settings',
       color: '#9C27B0',
       route: 'TemplateChecklist',
     },
@@ -54,7 +54,7 @@ export const MainMenuScreen = () => {
       id: 'reminders',
       title: 'Recordatorios',
       description: 'Envío de recordatorios por WhatsApp',
-      icon: 'notifications',
+      MaterialIcons: 'notifications',
       color: '#4CAF50',
       route: 'Reminders',
     },
@@ -62,7 +62,7 @@ export const MainMenuScreen = () => {
       id: 'reports',
       title: 'Generador de Reportes',
       description: 'Crea reportes de incidentes y problemas',
-      icon: 'description',
+      MaterialIcons: 'description',
       color: '#FF9800',
       route: 'Reports',
     },
@@ -70,7 +70,7 @@ export const MainMenuScreen = () => {
       id: 'dosageCalculator',
       title: 'Calculadora de Dosis',
       description: 'Calcula tabletas para recetas',
-      icon: 'health-and-safety',
+      MaterialIcons: 'health-and-safety',
       color: '#f73a9f',
       route: 'DosageCalculator',
     },
@@ -78,7 +78,7 @@ export const MainMenuScreen = () => {
       id: 'zoneCalculator',
       title: 'Calculadora de Zonas',
       description: 'Calcula precios por zona',
-      icon: 'location-on',
+      MaterialIcons: 'location-on',
       color: '#fccd11',
       route: 'ZoneCalculator',
     },
@@ -86,7 +86,7 @@ export const MainMenuScreen = () => {
       id: 'driveFiles',
       title: 'Administrador de Documentos',
       description: 'Gestiona tus archivos',
-      icon: 'folder',
+      MaterialIcons: 'folder',
       color: '#05aaca',
       route: 'DriveFiles',
     },
@@ -306,7 +306,7 @@ export const MainMenuScreen = () => {
                   {SUCURSALES[sucursalKey]}
                 </Text>
               </View>
-              <Icon name="arrow-drop-down" size={25} color="#05aaca" />
+              <MaterialIcons name="arrow-drop-down" size={25} color="#05aaca" />
             </TouchableOpacity>
           </View>
         </View>
@@ -324,7 +324,7 @@ export const MainMenuScreen = () => {
               activeOpacity={0.7}
             >
               <View style={[stylesmainMenu.iconContainer, { backgroundColor: item.color }]}>
-                <Icon name={item.icon} size={32} color="#fff" />
+                <MaterialIcons name={item.MaterialIcons as any} size={32} color="#fff" />
               </View>
               <Text style={stylesmainMenu.menuTitle}>{item.title}</Text>
               <Text style={stylesmainMenu.menuDescription} numberOfLines={2}>
@@ -404,7 +404,7 @@ export const MainMenuScreen = () => {
                   </View>
                   {sucursalKey === clinic.id && (
                     <View style={stylesmainMenu.checkIconContainer}>
-                      <Icon name="check-circle" size={24} color="#10B981" />
+                      <MaterialIcons name="check-circle" size={24} color="#10B981" />
                     </View>
                   )}
                 </TouchableOpacity>

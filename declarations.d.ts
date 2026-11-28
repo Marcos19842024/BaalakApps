@@ -18,6 +18,10 @@ declare module '@react-navigation/stack' {
   export * from '@react-navigation/stack/lib/typescript/src';
 }
 
+declare module 'react-native';
+declare module 'react/jsx-runtime';
+declare module 'react-native-vector-icons/MaterialIcons';
+
 declare const __DEV__: boolean;
 
 declare const require: {

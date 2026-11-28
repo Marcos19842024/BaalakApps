@@ -26,6 +26,7 @@ import { useRoute } from '@react-navigation/native';
 import { SUCURSALES, SucursalType } from 'src/types/sucursal';
 import { WebView } from 'react-native-webview';
 import axios from 'axios';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 
 
 export const RemindersScreen = () => {
@@ -615,7 +616,7 @@ export const RemindersScreen = () => {
                     stylesreminders.clienteIcon,
                     item.status ? stylesreminders.iconEnviado : stylesreminders.iconPendiente
                 ]}>
-                    <Icon 
+                    <MaterialIcons 
                         name={item.status ? "check" : "person"} 
                         size={20} 
                         color="#fff" 
@@ -742,7 +743,7 @@ export const RemindersScreen = () => {
                                 style={stylesreminders.clearButton}
                                 onPress={handleClearAll}
                             >
-                                <Icon name="delete-sweep" size={20} color="#ff4444" />
+                                <MaterialIcons name="delete-sweep" size={20} color="#ff4444" />
                                 <Text style={stylesreminders.statLabel}>Eliminar</Text>
                             </TouchableOpacity>
                         </View>
@@ -753,7 +754,7 @@ export const RemindersScreen = () => {
             {/* Contenido Principal */}
             {clientes.length === 0 ? (
                 <View style={stylesreminders.emptyState}>
-                    <Icon name="pets" size={80} color="#ccc" />
+                    <MaterialIcons name="pets" size={80} color="#ccc" />
                     <Text style={stylesreminders.emptyTitle}>No hay clientes</Text>
                     <Text style={stylesreminders.emptyDescription}>
                         Importa un archivo Excel para comenzar
@@ -772,7 +773,7 @@ export const RemindersScreen = () => {
                             onPress={() => setShowTemplateSelector(true)}
                             disabled={loading}
                         >
-                            <Icon name="upload-file" size={24} color="#fff" />
+                            <MaterialIcons name="upload-file" size={24} color="#fff" />
                             <Text style={stylesreminders.actionButtonText}>
                                 Importar Excel
                             </Text>
@@ -859,7 +860,7 @@ export const RemindersScreen = () => {
                                         onPress={() => enviarPorWhatsApp(selectedCliente)}
                                         disabled={selectedCliente.status || loading}
                                     >
-                                        <Icon 
+                                        <MaterialIcons 
                                             name={selectedCliente.status ? "check" : "send"} 
                                             size={24} 
                                             color="#fff" 
@@ -876,7 +877,7 @@ export const RemindersScreen = () => {
                             </>
                         ) : (
                             <View style={stylesreminders.noSelection}>
-                                <Icon name="chat" size={64} color="#ccc" />
+                                <MaterialIcons name="chat" size={64} color="#ccc" />
                                 <Text style={stylesreminders.noSelectionText}>
                                     Selecciona un cliente
                                 </Text>
@@ -906,7 +907,7 @@ export const RemindersScreen = () => {
                         <View style={stylesreminders.selectorHeader}>
                             <Text style={stylesreminders.selectorTitle}>Seleccionar plantilla</Text>
                             <TouchableOpacity onPress={() => setShowTemplateSelector(false)}>
-                                <Icon name="close" size={24} color="#333" />
+                                <MaterialIcons name="close" size={24} color="#333" />
                             </TouchableOpacity>
                         </View>
                         
@@ -928,7 +929,7 @@ export const RemindersScreen = () => {
                                         item.tipo === 'citas' ? stylesreminders.templateIconCitas :
                                         stylesreminders.templateIconPersonalizado
                                     ]}>
-                                        <Icon 
+                                        <MaterialIcons 
                                             name={item.tipo === 'vacunas' ? 'vaccines' : 
                                                 item.tipo === 'citas' ? 'event' : 'description'
                                             } 
@@ -944,7 +945,7 @@ export const RemindersScreen = () => {
                                         </Text>
                                     </View>
                                     {selectedTemplate?.id === item.id && (
-                                        <Icon name="check-circle" size={24} color="#4CAF50" />
+                                        <MaterialIcons name="check-circle" size={24} color="#4CAF50" />
                                     )}
                                 </TouchableOpacity>
                             )}
@@ -959,7 +960,7 @@ export const RemindersScreen = () => {
                             }}
                             disabled={!selectedTemplate}
                         >
-                            <Icon name="download" size={20} color="#fff" />
+                            <MaterialIcons name="download" size={20} color="#fff" />
                             <Text style={stylesreminders.configTemplateButtonText}>
                                 {selectedTemplate 
                                     ? `Importar ${selectedTemplate.nombre}`

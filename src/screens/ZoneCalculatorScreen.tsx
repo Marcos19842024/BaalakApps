@@ -90,6 +90,54 @@ export const ZoneCalculatorScreen: React.FC = () => {
     inicializarDatos();
   }, []);
 
+  useEffect(() => {
+    if (!supabase) return;
+
+    const canalRealtime = supabase
+      .channel('cambios-tarifas-zonas')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'zonas_precios' },
+        (payload: any) => {
+          if (payload.new?.zona_id) {
+            setPreciosCustom((prev) => {
+              const actualizado = {
+                ...prev,
+                [payload.new.zona_id]: Number(payload.new.precio),
+              };
+              AsyncStorage.setItem(STORAGE_PRECIOS_KEY, JSON.stringify(actualizado));
+              return actualizado;
+            });
+            Toast.show({
+              type: 'info',
+              text1: 'Tarifa actualizada',
+              text2: 'Sincronizado en vivo desde administración',
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'zonas_overrides' },
+        () => {
+          // Si editas o eliminas la zona de una colonia en la web, refresca el mapa
+          sincronizarDesdeSupabase();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'colonias_custom' },
+        () => {
+          sincronizarDesdeSupabase();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(canalRealtime);
+    };
+  }, []);
+
   const inicializarDatos = async () => {
     try {
       const [savedOverrides, savedCustom, savedPrecios] = await Promise.all([
