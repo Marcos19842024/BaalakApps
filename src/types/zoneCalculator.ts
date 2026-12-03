@@ -29,4 +29,6 @@ export interface ColoniaCalculada {
   precio: number;
   condicion?: string;
   editadaManualmente?: boolean;
+  tiempoIdaMin?: number;        // Minutos solo de ida
+  tiempoTotalMin?: number;      // Ida + vuelta + 10 min tolerancia
 }

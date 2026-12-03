@@ -7,6 +7,8 @@ import { ZonaId, TarifaZona, ColoniaBase, ColoniaCalculada } from 'src/types/zon
 
 export const CARGO_FUERA_HORARIO = 130;
 
+export const TOLERANCIA_ENTREGA_MIN = 5; // 5 min ida + 5 min vuelta = 10 min
+
 export const TABULADOR_ZONAS: Record<ZonaId, TarifaZona> = {
   ZONA_1: { id: 'ZONA_1', nombre: 'Zona 1 (0 - 1 km)', precio: 155 },
   ZONA_2: { id: 'ZONA_2', nombre: 'Zona 2 (1 - 2 km)', precio: 175 },
@@ -134,12 +136,20 @@ export function calcularColoniaParaSucursal(
   zonaManual?: ZonaId,
   preciosPersonalizados?: Partial<Record<ZonaId, number>>
 ): ColoniaCalculada {
-
   const origen = CLINICA_COORDENADAS[sucursalKey] || CLINICA_COORDENADAS.BAALAK_CENTRAL;
   const km = calcularDistancia(origen, {
     latitude: colonia.lat,
     longitude: colonia.lng,
   });
+
+  // Factor 1.3 por trazado de calles urbanas a ~30 km/h (2 min/km)
+  const tiempoIdaMin = Math.max(3, Math.round(km * 1.3 * 5));
+  const tiempoTotalMin = tiempoIdaMin * 2 + TOLERANCIA_ENTREGA_MIN * 2;
+
+  const baseTiempos = {
+    tiempoIdaMin,
+    tiempoTotalMin,
+  };
 
   if (zonaManual && TABULADOR_ZONAS[zonaManual]) {
     const tarifa = TABULADOR_ZONAS[zonaManual];
@@ -151,6 +161,7 @@ export function calcularColoniaParaSucursal(
       precio: preciosPersonalizados?.[tarifa.id] ?? tarifa.precio,
       condicion: tarifa.condicion,
       editadaManualmente: true,
+      ...baseTiempos,
     };
   }
 
@@ -163,6 +174,7 @@ export function calcularColoniaParaSucursal(
       zonaNombre: tarifa.nombre,
       precio: preciosPersonalizados?.[tarifa.id] ?? tarifa.precio,
       condicion: tarifa.condicion,
+      ...baseTiempos,
     };
   }
 
@@ -181,5 +193,6 @@ export function calcularColoniaParaSucursal(
     zonaNombre: tarifa.nombre,
     precio: preciosPersonalizados?.[tarifa.id] ?? tarifa.precio,
     condicion: tarifa.condicion,
+    ...baseTiempos,
   };
 }

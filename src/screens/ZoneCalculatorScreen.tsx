@@ -729,6 +729,26 @@ export const ZoneCalculatorScreen: React.FC = () => {
               Distancia aprox. desde clínica: {seleccionada.km} km
             </Text>
 
+            {/* Badge de tiempo estimado ida y vuelta con tolerancia */}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: '#f1f2f6',
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 8,
+                marginTop: 8,
+              }}
+            >
+              <Ionicons name="time-outline" size={16} color="#006064" />
+              <Text style={{ fontSize: 13, color: '#2f3640', fontWeight: '600', marginLeft: 6 }}>
+                Tiempo total estimado: ~{seleccionada.tiempoTotalMin} min
+              </Text>
+            </View>
+            <Text style={{ fontSize: 11, color: '#7f8c8d', marginTop: 3 }}>
+              ({seleccionada.tiempoIdaMin} min ida + {seleccionada.tiempoIdaMin} min vuelta + 10 min tolerancia entrega/recepción)
+            </Text>
             <View style={stylesZoneCalculator.zonaRow}>
               <View style={stylesZoneCalculator.badgeZona}>
                 <Text style={stylesZoneCalculator.textoZona}>{seleccionada.zonaNombre}</Text>
@@ -747,17 +767,6 @@ export const ZoneCalculatorScreen: React.FC = () => {
                 ✎ Zona ajustada manualmente (sincronizada)
               </Text>
             )}
-
-            <View style={stylesZoneCalculator.switchRow}>
-              <Text style={stylesZoneCalculator.switchTexto}>
-                Servicio fuera de horario (+${CARGO_FUERA_HORARIO} tiempo extra chofer)
-              </Text>
-              <Switch
-                value={fueraDeHorario}
-                onValueChange={setFueraDeHorario}
-                trackColor={{ false: '#dcdde1', true: '#05aaca' }}
-              />
-            </View>
 
             <Text style={stylesZoneCalculator.precioTotal}>${total} MXN</Text>
             {fueraDeHorario && (
