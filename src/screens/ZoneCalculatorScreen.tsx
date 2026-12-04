@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
-  Switch,
   Modal,
   ScrollView,
   Alert,
@@ -557,7 +556,7 @@ export const ZoneCalculatorScreen: React.FC = () => {
             marginTop: 12,
             borderWidth: 1,
             borderColor: '#dcdde1',
-            position: 'relative',
+            backgroundColor: '#e5e9ec',
           }}
         >
           <MapaZonasLeaflet
@@ -567,27 +566,28 @@ export const ZoneCalculatorScreen: React.FC = () => {
             destinoTitulo={seleccionada ? `${seleccionada.nombre} • $${total} MXN` : undefined}
             poligonos={coloniasPoligonos}
             poligonoSeleccionado={poligonoSeleccionadoGeoJson}
-            onMapPress={(coords) =>
-              manejarToqueMapa({ nativeEvent: { coordinate: coords } } as any)
-            }
+            onMapPress={manejarToqueMapa}
+            gpsCoords={camaraCoords}
           />
-          {/* Botón superior izquierdo: Ampliar / Reducir altura del mapa */}
+
+          {/* Botón superior derecho: Ampliar / Reducir (lejos del + y - de Leaflet) */}
           <TouchableOpacity
             onPress={() => setMapaAmpliado((prev) => !prev)}
             style={{
               position: 'absolute',
               top: 10,
-              left: 10,
+              right: 10,
+              zIndex: 10,
+              elevation: 10,
               backgroundColor: 'rgba(255, 255, 255, 0.95)',
               paddingHorizontal: 10,
               paddingVertical: 7,
               borderRadius: 8,
               flexDirection: 'row',
               alignItems: 'center',
-              elevation: 4,
               shadowColor: '#000',
               shadowOffset: { width: 0, height: 1 },
-              shadowOpacity: 0.2,
+              shadowOpacity: 0.25,
               shadowRadius: 2,
             }}
           >
@@ -597,76 +597,26 @@ export const ZoneCalculatorScreen: React.FC = () => {
             </Text>
           </TouchableOpacity>
 
-          {/* Controles derechos: Zoom (+ / -), Clínica y Centrar GPS */}
-          <View
-            style={{
-              height: mapaAmpliado ? 520 : 340,
-              borderRadius: 12,
-              overflow: 'hidden',
-              marginTop: 12,
-              borderWidth: 1,
-              borderColor: '#dcdde1',
-              position: 'relative',
-            }}
-          >
-            <MapaZonasLeaflet
-              origen={origenClinica}
-              sucursalNombre={sucursalNombre}
-              destino={destinoCoords}
-              destinoTitulo={seleccionada ? `${seleccionada.nombre} • $${total} MXN` : undefined}
-              poligonos={coloniasPoligonos}
-              poligonoSeleccionado={poligonoSeleccionadoGeoJson}
-              onMapPress={manejarToqueMapa}
-              gpsCoords={camaraCoords}
-            />
-
-            {/* Botón superior derecho: Ampliar / Reducir altura del mapa */}
+          {/* Controles derechos inferiores: Clínica y GPS */}
+          <View style={{ position: 'absolute', right: 10, bottom: 20, gap: 8, zIndex: 10, elevation: 10 }}>
             <TouchableOpacity
-              onPress={() => setMapaAmpliado((prev) => !prev)}
-              style={{
-                position: 'absolute',
-                top: 10,
-                right: 10,
-                backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                paddingHorizontal: 10,
-                paddingVertical: 7,
-                borderRadius: 8,
-                flexDirection: 'row',
-                alignItems: 'center',
-                elevation: 4,
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: 1 },
-                shadowOpacity: 0.2,
-                shadowRadius: 2,
-              }}
+              onPress={centrarEnClinica}
+              style={[botonFlotanteEstilo, { backgroundColor: '#006064' }]}
             >
-              <Ionicons name={mapaAmpliado ? 'contract' : 'expand'} size={16} color="#006064" />
-              <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#006064', marginLeft: 4 }}>
-                {mapaAmpliado ? 'Reducir' : 'Ampliar'}
-              </Text>
+              <MaterialCommunityIcons name="hospital-building" size={20} color="#ffffff" />
             </TouchableOpacity>
 
-            {/* Controles derechos inferiores: Clínica y Centrar GPS */}
-            <View style={{ position: 'absolute', right: 10, bottom: 20, gap: 8 }}>
-              <TouchableOpacity
-                onPress={centrarEnClinica}
-                style={[botonFlotanteEstilo, { backgroundColor: '#006064' }]}
-              >
-                <MaterialCommunityIcons name="hospital-building" size={20} color="#ffffff" />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={centrarEnMiUbicacion}
-                disabled={cargandoGps}
-                style={[botonFlotanteEstilo, { backgroundColor: '#05aaca' }]}
-              >
-                {cargandoGps ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
-                ) : (
-                  <Ionicons name="locate" size={20} color="#ffffff" />
-                )}
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity
+              onPress={centrarEnMiUbicacion}
+              disabled={cargandoGps}
+              style={[botonFlotanteEstilo, { backgroundColor: '#05aaca' }]}
+            >
+              {cargandoGps ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <Ionicons name="locate" size={20} color="#ffffff" />
+              )}
+            </TouchableOpacity>
           </View>
         </View>
 

@@ -300,3 +300,8 @@ export const botonFlotanteEstilo = {
   shadowOpacity: 0.22,
   shadowRadius: 2.5,
 };
+
+export const styles = StyleSheet.create({
+  container: { flex: 1 },
+  webview: { flex: 1, backgroundColor: '#e5e9ec' },
+});
