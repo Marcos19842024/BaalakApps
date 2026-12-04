@@ -29,7 +29,7 @@ import { uploadFileToSupabase } from 'src/services/supabaseStorageService';
 export const ReportsScreen = () => {
     const route = useRoute();
     const params = route.params as RouteParams;
-    const areasScrollViewRef = useRef<ScrollView>(null);
+    const areasScrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
     const [activeReport, setActiveReport] = useState<string>('rpc');
     const [isLoading, setIsLoading] = useState(false);
     const [sucursalKey, setSucursalKey] = useState<SucursalType>(params?.sucursalKey || 'BAALAK_CENTRAL');

@@ -15,7 +15,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Toast from 'react-native-toast-message';
-import MapView, { Marker, Circle, Geojson, MapPressEvent, Region } from 'react-native-maps';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import { point } from '@turf/helpers';
 import supabase from 'src/utils/supabaseConfig';
@@ -32,6 +31,7 @@ import coloniasPoligonos from 'assets/colonias_poligonos.json';
 import { botonFlotanteEstilo, stylesZoneCalculator } from 'src/styles/zoneCalculator';
 import { ZonaId, ColoniaBase, ColoniaCalculada } from 'src/types/zoneCalculator';
 import * as Location from 'expo-location';
+import { MapaZonasLeaflet } from 'src/utils/MapaZonasLeaflet';
 
 
 type ZoneCalculatorRouteProp = RouteProp<RootStackParamList, 'ZoneCalculator'>;
@@ -50,8 +50,6 @@ export const ZoneCalculatorScreen: React.FC = () => {
   const sucursalKey = (route.params?.sucursalKey as SucursalType) || 'BAALAK_CENTRAL';
   const sucursalNombre = SUCURSALES[sucursalKey] || SUCURSALES.BAALAK_CENTRAL;
   const origenClinica = CLINICA_COORDENADAS[sucursalKey] || CLINICA_COORDENADAS.BAALAK_CENTRAL;
-
-  const mapRef = useRef<MapView | null>(null);
 
   const [busqueda, setBusqueda] = useState<string>('');
   const [nombreSeleccionado, setNombreSeleccionado] = useState<string | null>(null);
@@ -79,12 +77,7 @@ export const ZoneCalculatorScreen: React.FC = () => {
 
   const [mapaAmpliado, setMapaAmpliado] = useState<boolean>(false);
   const [cargandoGps, setCargandoGps] = useState<boolean>(false);
-  const [regionActual, setRegionActual] = useState<Region>({
-    latitude: origenClinica.latitude,
-    longitude: origenClinica.longitude,
-    latitudeDelta: 0.04,
-    longitudeDelta: 0.04,
-  });
+  const [camaraCoords, setCamaraCoords] = useState<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
     inicializarDatos();
@@ -245,35 +238,10 @@ export const ZoneCalculatorScreen: React.FC = () => {
     return base ? { latitude: base.lat, longitude: base.lng } : null;
   }, [seleccionada, pinTocado, catalogoBase]);
 
-  const seleccionarColoniaDeLista = (nombre: string) => {
+    const seleccionarColoniaDeLista = (nombre: string) => {
     setPinTocado(null);
     setNombreSeleccionado(nombre);
     setBusqueda(nombre);
-    setRegionActual
-
-    const base = catalogoBase.find((c) => c.nombre === nombre);
-    if (base && mapRef.current) {
-      mapRef.current.animateToRegion(
-        {
-          latitude: base.lat,
-          longitude: base.lng,
-          latitudeDelta: 0.025,
-          longitudeDelta: 0.025,
-        },
-        450
-      );
-    }
-  };
-
-  // Acercar (+) o Alejar (-) manteniendo el centro actual
-  const cambiarZoom = (factor: number) => {
-    const nuevaRegion: Region = {
-      ...regionActual,
-      latitudeDelta: Math.min(Math.max(regionActual.latitudeDelta * factor, 0.003), 0.5),
-      longitudeDelta: Math.min(Math.max(regionActual.longitudeDelta * factor, 0.003), 0.5),
-    };
-    setRegionActual(nuevaRegion);
-    mapRef.current?.animateToRegion(nuevaRegion, 250);
   };
 
   // Centrar la cámara en el GPS actual (solo vista, sin cotizar)
@@ -290,16 +258,11 @@ export const ZoneCalculatorScreen: React.FC = () => {
         accuracy: Location.Accuracy.Balanced,
       });
 
-      const { latitude, longitude } = posicion.coords;
-      const nuevaRegion: Region = {
-        latitude,
-        longitude,
-        latitudeDelta: 0.015,
-        longitudeDelta: 0.015,
-      };
-
-      setRegionActual(nuevaRegion);
-      mapRef.current?.animateToRegion(nuevaRegion, 500);
+      // Actualiza camaraCoords con un objeto nuevo para disparar el useEffect en MapaZonasLeaflet
+      setCamaraCoords({
+        latitude: posicion.coords.latitude,
+        longitude: posicion.coords.longitude,
+      });
     } catch (error) {
       Toast.show({ type: 'error', text1: 'Error GPS', text2: 'No se pudo obtener tu ubicación' });
     } finally {
@@ -307,20 +270,17 @@ export const ZoneCalculatorScreen: React.FC = () => {
     }
   };
 
-  // 2. Volver a centrar la vista en la clínica de salida
+  // Volver a centrar la vista en la clínica de salida
   const centrarEnClinica = () => {
-    const regionClinica: Region = {
+    setCamaraCoords({
       latitude: origenClinica.latitude,
       longitude: origenClinica.longitude,
-      latitudeDelta: 0.04,
-      longitudeDelta: 0.04,
-    };
-    setRegionActual(regionClinica);
-    mapRef.current?.animateToRegion(regionClinica, 450);
+    });
   };
 
-  const manejarToqueMapa = (e: MapPressEvent) => {
-    const { latitude, longitude } = e.nativeEvent.coordinate;
+  // Cambia el tipo de parámetro de MapPressEvent a { latitude: number; longitude: number }
+  const manejarToqueMapa = (coords: { latitude: number; longitude: number }) => {
+    const { latitude, longitude } = coords;
     setPinTocado({ latitude, longitude });
 
     const punto = point([longitude, latitude]);
@@ -600,61 +560,17 @@ export const ZoneCalculatorScreen: React.FC = () => {
             position: 'relative',
           }}
         >
-          <MapView
-            ref={mapRef}
-            style={{ flex: 1 }}
-            initialRegion={regionActual}
-            onRegionChangeComplete={(reg) => setRegionActual(reg)}
-            showsUserLocation={true}
-            showsMyLocationButton={false}
-            onPress={manejarToqueMapa}
-          >
-            {coloniasPoligonos && (
-              <Geojson
-                geojson={coloniasPoligonos as any}
-                strokeColor="rgba(5, 170, 202, 0.28)"
-                fillColor="rgba(5, 170, 202, 0.03)"
-                strokeWidth={1}
-              />
-            )}
-
-            {poligonoSeleccionadoGeoJson && (
-              <Geojson
-                geojson={poligonoSeleccionadoGeoJson as any}
-                strokeColor="#27ae60"
-                fillColor="rgba(39, 174, 96, 0.25)"
-                strokeWidth={2}
-              />
-            )}
-
-            {RADIOS_METROS.map((radio) => (
-              <Circle
-                key={radio}
-                center={origenClinica}
-                radius={radio}
-                strokeColor="rgba(0, 96, 100, 0.25)"
-                fillColor="transparent"
-                strokeWidth={1}
-              />
-            ))}
-
-            <Marker
-              coordinate={origenClinica}
-              title={sucursalNombre}
-              description="Punto de salida"
-              pinColor="#006064"
-            />
-
-            {destinoCoords && (
-              <Marker
-                coordinate={destinoCoords}
-                title={seleccionada?.nombre || 'Destino'}
-                description={seleccionada ? `${seleccionada.zonaNombre} • $${total} MXN` : ''}
-                pinColor="#27ae60"
-              />
-            )}
-          </MapView>
-
+          <MapaZonasLeaflet
+            origen={origenClinica}
+            sucursalNombre={sucursalNombre}
+            destino={destinoCoords}
+            destinoTitulo={seleccionada ? `${seleccionada.nombre} • $${total} MXN` : undefined}
+            poligonos={coloniasPoligonos}
+            poligonoSeleccionado={poligonoSeleccionadoGeoJson}
+            onMapPress={(coords) =>
+              manejarToqueMapa({ nativeEvent: { coordinate: coords } } as any)
+            }
+          />
           {/* Botón superior izquierdo: Ampliar / Reducir altura del mapa */}
           <TouchableOpacity
             onPress={() => setMapaAmpliado((prev) => !prev)}
@@ -682,43 +598,75 @@ export const ZoneCalculatorScreen: React.FC = () => {
           </TouchableOpacity>
 
           {/* Controles derechos: Zoom (+ / -), Clínica y Centrar GPS */}
-          <View style={{ position: 'absolute', right: 10, bottom: 14, gap: 8 }}>
-            {/* Acercar (+) */}
+          <View
+            style={{
+              height: mapaAmpliado ? 520 : 340,
+              borderRadius: 12,
+              overflow: 'hidden',
+              marginTop: 12,
+              borderWidth: 1,
+              borderColor: '#dcdde1',
+              position: 'relative',
+            }}
+          >
+            <MapaZonasLeaflet
+              origen={origenClinica}
+              sucursalNombre={sucursalNombre}
+              destino={destinoCoords}
+              destinoTitulo={seleccionada ? `${seleccionada.nombre} • $${total} MXN` : undefined}
+              poligonos={coloniasPoligonos}
+              poligonoSeleccionado={poligonoSeleccionadoGeoJson}
+              onMapPress={manejarToqueMapa}
+              gpsCoords={camaraCoords}
+            />
+
+            {/* Botón superior derecho: Ampliar / Reducir altura del mapa */}
             <TouchableOpacity
-              onPress={() => cambiarZoom(0.5)}
-              style={botonFlotanteEstilo}
+              onPress={() => setMapaAmpliado((prev) => !prev)}
+              style={{
+                position: 'absolute',
+                top: 10,
+                right: 10,
+                backgroundColor: 'rgba(255, 255, 255, 0.95)',
+                paddingHorizontal: 10,
+                paddingVertical: 7,
+                borderRadius: 8,
+                flexDirection: 'row',
+                alignItems: 'center',
+                elevation: 4,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: 0.2,
+                shadowRadius: 2,
+              }}
             >
-              <Ionicons name="add" size={22} color="#2f3640" />
+              <Ionicons name={mapaAmpliado ? 'contract' : 'expand'} size={16} color="#006064" />
+              <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#006064', marginLeft: 4 }}>
+                {mapaAmpliado ? 'Reducir' : 'Ampliar'}
+              </Text>
             </TouchableOpacity>
 
-            {/* Alejar (-) */}
-            <TouchableOpacity
-              onPress={() => cambiarZoom(2)}
-              style={botonFlotanteEstilo}
-            >
-              <Ionicons name="remove" size={22} color="#2f3640" />
-            </TouchableOpacity>
+            {/* Controles derechos inferiores: Clínica y Centrar GPS */}
+            <View style={{ position: 'absolute', right: 10, bottom: 20, gap: 8 }}>
+              <TouchableOpacity
+                onPress={centrarEnClinica}
+                style={[botonFlotanteEstilo, { backgroundColor: '#006064' }]}
+              >
+                <MaterialCommunityIcons name="hospital-building" size={20} color="#ffffff" />
+              </TouchableOpacity>
 
-            {/* Centrar en la Clínica */}
-            <TouchableOpacity
-              onPress={centrarEnClinica}
-              style={[botonFlotanteEstilo, { backgroundColor: '#006064' }]}
-            >
-              <MaterialCommunityIcons name="hospital-building" size={20} color="#ffffff" />
-            </TouchableOpacity>
-
-            {/* Centrar en GPS */}
-            <TouchableOpacity
-              onPress={centrarEnMiUbicacion}
-              disabled={cargandoGps}
-              style={[botonFlotanteEstilo, { backgroundColor: '#05aaca' }]}
-            >
-              {cargandoGps ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <Ionicons name="locate" size={20} color="#ffffff" />
-              )}
-            </TouchableOpacity>
+              <TouchableOpacity
+                onPress={centrarEnMiUbicacion}
+                disabled={cargandoGps}
+                style={[botonFlotanteEstilo, { backgroundColor: '#05aaca' }]}
+              >
+                {cargandoGps ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons name="locate" size={20} color="#ffffff" />
+                )}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
 

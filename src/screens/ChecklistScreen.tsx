@@ -70,7 +70,7 @@ export const ChecklistScreen = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [uploadingPhotos, setUploadingPhotos] = useState<Record<string, boolean>>({});
-  const areasScrollViewRef = useRef<ScrollView>(null);
+  const areasScrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [progress, setProgress] = useState(0);
   const [progressMessage, setProgressMessage] = useState('');
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

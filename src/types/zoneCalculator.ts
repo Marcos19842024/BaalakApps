@@ -32,3 +32,19 @@ export interface ColoniaCalculada {
   tiempoIdaMin?: number;        // Minutos solo de ida
   tiempoTotalMin?: number;      // Ida + vuelta + 10 min tolerancia
 }
+
+export interface Coords {
+  latitude: number;
+  longitude: number;
+}
+
+export interface MapaZonasLeafletProps {
+  origen: Coords;
+  sucursalNombre: string;
+  destino: Coords | null;
+  destinoTitulo?: string;
+  poligonos: any;
+  poligonoSeleccionado: any;
+  onMapPress: (coords: Coords) => void;
+  gpsCoords?: Coords | null;
+}
