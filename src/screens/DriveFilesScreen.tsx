@@ -15,10 +15,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import Icon from '@expo/vector-icons/MaterialIcons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Toast from 'react-native-toast-message';
-import * as DocumentPicker from 'expo-document-picker';
 import { stylessupabase } from 'src/styles/supabase';
 import {
-    uploadFileToSupabase,
     listSupabaseFiles,
     deleteFileFromSupabase,
     shareSupabaseFile,
@@ -32,31 +30,29 @@ export const DriveFilesScreen = () => {
     const [refreshing, setRefreshing] = useState(false);
     const [selectedFile, setSelectedFile] = useState<SupabaseFile | null>(null);
     const [showFileModal, setShowFileModal] = useState(false);
-    const [uploading, setUploading] = useState(false);
     const [showPasswordModal, setShowPasswordModal] = useState(false);
     const [password, setPassword] = useState('');
     const [fileToDelete, setFileToDelete] = useState<SupabaseFile | null>(null);
     const [authLoading, setAuthLoading] = useState(false);
+    const [activeFolder, setActiveFolder] = useState<'pdfs' | 'convenios'>('pdfs');
     const DELETE_PASSWORD = '240608';
 
-    // Cargar archivos al inicio
+    // Cargar archivos al inicio y cuando cambie de carpeta
     useEffect(() => {
         loadFiles();
-    }, []);
+    }, [activeFolder]);
 
-    // Cargar archivos al enfocar
+    // Cargar archivos al enfocar la pantalla
     useFocusEffect(
         useCallback(() => {
             loadFiles();
-        }, [])
+        }, [activeFolder])
     );
 
     const loadFiles = async () => {
         try {
             setIsLoading(true);
-            const supabaseFiles = await listSupabaseFiles();
-
-            // Asegurar que siempre es un array
+            const supabaseFiles = await listSupabaseFiles(activeFolder);
             setFiles(Array.isArray(supabaseFiles) ? supabaseFiles : []);
         } catch (error) {
             console.error('Error cargando archivos:', error);
@@ -75,52 +71,6 @@ export const DriveFilesScreen = () => {
     const handleRefresh = () => {
         setRefreshing(true);
         loadFiles();
-    };
-
-    // Seleccionar y subir archivo
-    const handleSelectAndUpload = async () => {
-        try {
-            setUploading(true);
-        
-            // Seleccionar archivo del dispositivo
-            const result = await DocumentPicker.getDocumentAsync({
-                type: [
-                    'application/pdf',
-                    'image/*',
-                    'application/vnd.ms-excel',
-                    'application/msword',
-                    'text/plain'
-                ],
-                copyToCacheDirectory: true,
-            });
-
-            if (!result.canceled && result.assets[0]) {
-                const file = result.assets[0];
-                
-                // Subir a Supabase
-                const downloadURL = await uploadFileToSupabase(file.uri, file.name);
-                
-                if (downloadURL) {
-                    await loadFiles(); // Recargar lista
-                
-                    Toast.show({
-                        type: 'success',
-                        text1: '✅ ¡Éxito!',
-                        text2: `${file.name} subido al servidor`
-                    });
-                }
-            }
-        
-        } catch (error) {
-            console.error('Error subiendo archivo:', error);
-            Toast.show({
-                type: 'error',
-                text1: 'Error',
-                text2: 'No se pudo subir el archivo'
-            });
-        } finally {
-            setUploading(false);
-        }
     };
 
     const handleFilePress = (file: SupabaseFile) => {
@@ -390,6 +340,43 @@ export const DriveFilesScreen = () => {
                 </View>
             </View>
 
+            {/* Selector de carpeta: Documentos/Checklists vs Convenios */}
+            <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 8, gap: 8, backgroundColor: '#F3F4F6' }}>
+                <TouchableOpacity
+                    style={{
+                        flex: 1,
+                        paddingVertical: 8,
+                        borderRadius: 8,
+                        alignItems: 'center',
+                        backgroundColor: activeFolder === 'pdfs' ? '#05aaca' : '#FFFFFF',
+                        borderWidth: 1,
+                        borderColor: activeFolder === 'pdfs' ? '#05aaca' : '#D1D5DB',
+                    }}
+                    onPress={() => setActiveFolder('pdfs')}
+                >
+                    <Text style={{ fontWeight: '600', color: activeFolder === 'pdfs' ? '#FFFFFF' : '#374151' }}>
+                        Reportes y Checklists
+                    </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    style={{
+                        flex: 1,
+                        paddingVertical: 8,
+                        borderRadius: 8,
+                        alignItems: 'center',
+                        backgroundColor: activeFolder === 'convenios' ? '#05aaca' : '#FFFFFF',
+                        borderWidth: 1,
+                        borderColor: activeFolder === 'convenios' ? '#05aaca' : '#D1D5DB',
+                    }}
+                    onPress={() => setActiveFolder('convenios')}
+                >
+                    <Text style={{ fontWeight: '600', color: activeFolder === 'convenios' ? '#FFFFFF' : '#374151' }}>
+                        Convenios de Pago
+                    </Text>
+                </TouchableOpacity>
+            </View>
+
             {/* Contenido */}
             {isLoading && files.length === 0 ? (
                 <View style={stylessupabase.loadingContainer}>
@@ -405,27 +392,7 @@ export const DriveFilesScreen = () => {
                         size={80} 
                         color="#9CA3AF" 
                     />
-                    <Text style={stylessupabase.emptyTitle}>Servidor vacío</Text>
-                    <Text style={stylessupabase.emptyText}>
-                        Sube reportes para compartirlos con tu equipo
-                    </Text>
-                
-                    <TouchableOpacity
-                        style={[stylessupabase.uploadButtonLarge, uploading && { opacity: 0.7 }]}
-                        onPress={handleSelectAndUpload}
-                        disabled={uploading}
-                    >
-                        {uploading ? (
-                            <ActivityIndicator size="small" color="white" />
-                        ) : (
-                            <>
-                                <MaterialCommunityIcons name="upload" size={20} color="white" />
-                                <Text style={stylessupabase.uploadButtonText}>
-                                    Subir Reporte
-                                </Text>
-                            </>
-                        )}
-                    </TouchableOpacity>
+                    <Text style={stylessupabase.emptyTitle}>Servidor fuera de línea o vacío</Text>
                 </View>
             ) : (
                 <FlatList
@@ -517,15 +484,17 @@ export const DriveFilesScreen = () => {
                                         <Text style={stylessupabase.modalActionText}>Compartir</Text>
                                     </TouchableOpacity>
                                 
-                                    <TouchableOpacity
-                                        style={stylessupabase.modalActionButton}
-                                        onPress={handleDelete}
-                                    >
-                                        <Icon name="delete" size={24} color="#EF4444" />
-                                        <Text style={[stylessupabase.modalActionText, { color: '#EF4444' }]}>
-                                            Eliminar
-                                        </Text>
-                                    </TouchableOpacity>
+                                    {activeFolder === 'pdfs' && (
+                                        <TouchableOpacity
+                                            style={stylessupabase.modalActionButton}
+                                            onPress={handleDelete}
+                                        >
+                                            <Icon name="delete" size={24} color="#EF4444" />
+                                            <Text style={[stylessupabase.modalActionText, { color: '#EF4444' }]}>
+                                                Eliminar
+                                            </Text>
+                                        </TouchableOpacity>
+                                    )}
                                 </View>
                             </>
                         )}

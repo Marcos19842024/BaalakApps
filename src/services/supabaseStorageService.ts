@@ -307,16 +307,16 @@ export const deleteChecklistAndPhotos = async (pdfFileName: string): Promise<boo
 };
 
 // =========== LISTAR ARCHIVOS ===========
-export const listSupabaseFiles = async () => {
+export const listSupabaseFiles = async (folder: 'pdfs' | 'convenios' = 'pdfs') => {
     try {
-        console.log('📂 Listando archivos del bucket:', BUCKET_NAME);
+        console.log(`📂 Listando archivos de ${BUCKET_NAME}/${folder}`);
         
         const { data, error } = await supabase.storage
             .from(BUCKET_NAME)
-            .list('pdfs', {
+            .list(folder, {
                 limit: 100,
                 offset: 0,
-                sortBy: { column: 'created_at', order: 'desc' }
+                sortBy: { column: 'updated_at', order: 'desc' }
             });
 
         if (error) {
@@ -325,36 +325,34 @@ export const listSupabaseFiles = async () => {
         }
 
         if (!data || data.length === 0) {
-            console.log('📂 La carpeta pdfs está vacía');
             return [];
         }
 
-        // Filtrar archivos placeholder
         const realFiles = data.filter(item => 
             item.name && !item.name.includes('.emptyFolderPlaceholder')
         );
-
-        console.log(`✅ Encontrados ${data.length} archivos totales, ${realFiles.length} reales`);
 
         const files = await Promise.all(
             realFiles.map(async (item) => {
                 try {
                     if (!item || !item.name) return null;
                     
-                    const filePath = `pdfs/${item.name}`;
+                    const filePath = `${folder}/${item.name}`;
                     
                     const { data: { publicUrl } } = supabase.storage
                         .from(BUCKET_NAME)
                         .getPublicUrl(filePath);
 
-                    const originalName = item.name.replace(/^\d+_/, '').replace(/_/g, ' ');
+                    // Append cache-buster timestamp so Android always opens the latest updated PDF after an abono
+                    const cacheBuster = item.updated_at ? `?t=${new Date(item.updated_at).getTime()}` : '';
+                    const originalName = item.name.replace(/^\d+_/, '').replace(/_/g, ' ').replace(/\.pdf$/i, '');
 
                     return {
                         id: item.id || item.name,
                         name: originalName,
                         fileName: item.name,
-                        downloadURL: publicUrl,
-                        createdTime: item.created_at,
+                        downloadURL: `${publicUrl}${cacheBuster}`,
+                        createdTime: item.updated_at || item.created_at,
                         updated_at: item.updated_at,
                         size: item.metadata?.size || 0,
                         mimeType: item.metadata?.mimetype || getMimeType(item.name),
@@ -367,8 +365,7 @@ export const listSupabaseFiles = async () => {
             })
         );
 
-        const validFiles = files.filter((file): file is NonNullable<typeof file> => file !== null);
-        return validFiles;
+        return files.filter((file): file is NonNullable<typeof file> => file !== null);
 
     } catch (error: any) {
         console.error('❌ Error listando archivos:', error);
