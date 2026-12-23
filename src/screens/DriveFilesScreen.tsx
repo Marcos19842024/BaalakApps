@@ -37,12 +37,7 @@ export const DriveFilesScreen = () => {
     const [activeFolder, setActiveFolder] = useState<'pdfs' | 'convenios'>('pdfs');
     const DELETE_PASSWORD = '240608';
 
-    // Cargar archivos al inicio y cuando cambie de carpeta
-    useEffect(() => {
-        loadFiles();
-    }, [activeFolder]);
-
-    // Cargar archivos al enfocar la pantalla
+    // Cargar archivos al abrir, enfocar o cambiar de carpeta
     useFocusEffect(
         useCallback(() => {
             loadFiles();
