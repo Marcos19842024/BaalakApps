@@ -83,6 +83,14 @@ export const MainMenuScreen = () => {
       route: 'ZoneCalculator',
     },
     {
+      id: 'inventoryCount',
+      title: 'Conteo de Inventario',
+      description: 'Escáner de códigos para inventario físico',
+      MaterialIcons: 'qr-code-scanner',
+      color: '#00897B',
+      route: 'InventoryCount',
+    },
+    {
       id: 'driveFiles',
       title: 'Administrador de Documentos',
       description: 'Gestiona tus archivos',
@@ -228,6 +236,10 @@ export const MainMenuScreen = () => {
         navigation.navigate('ZoneCalculator', { sucursalKey: sucursalKey });
         break;
       
+      case 'InventoryCount':
+        navigation.navigate('InventoryCount', { sucursalKey: sucursalKey });
+        break;
+
       case'DriveFiles':
         navigation.navigate('DriveFiles', { sucursalKey: sucursalKey });
         break;

@@ -11,6 +11,7 @@ import {
   DosageCalculatorScreen,
   ZoneCalculatorScreen
 } from './src/screens';
+import { InventoryCountScreen } from 'src/screens/InventoryCountScreen';
 
 const Stack = createStackNavigator();
 
@@ -81,6 +82,12 @@ export default function App() {
           component={ZoneCalculatorScreen} 
           options={{ title: 'Cotizador por Zonas' }} 
         />
+        <Stack.Screen 
+          name="InventoryCount" 
+          component={InventoryCountScreen}
+          options={{ title: 'Conteo de Inventario' }}
+        />
+
         <Stack.Screen 
           name="DriveFiles" 
           component={DriveFilesScreen}

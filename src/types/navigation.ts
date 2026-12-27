@@ -7,6 +7,7 @@ export type RootStackParamList = {
   Reports: { sucursalKey: string };
   DosageCalculator: { sucursalKey: string };
   ZoneCalculator: { sucursalKey: string };
+  InventoryCount: { sucursalKey: SucursalType };
   DriveFiles: { sucursalKey: string };
 };
 
