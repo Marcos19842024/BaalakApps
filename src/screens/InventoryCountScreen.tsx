@@ -15,6 +15,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import Toast from 'react-native-toast-message';
 import supabase from 'src/utils/supabaseConfig';
 import { stylesinventoryCount } from 'src/styles/inventoryCount';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export const InventoryCountScreen = () => {
     const [permission, requestPermission] = useCameraPermissions();
@@ -32,6 +33,7 @@ export const InventoryCountScreen = () => {
     const [cantManual, setCantManual] = useState('');
     const [cbManual, setCbManual] = useState('');
     const [obsManual, setObsManual] = useState('');
+    const insets = useSafeAreaInsets();
 
     useEffect(() => {
         cargarSesiones();
@@ -262,6 +264,7 @@ export const InventoryCountScreen = () => {
                         <FlatList
                             data={lineasFiltradas}
                             keyExtractor={(item) => String(item.id)}
+                            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 70 }}
                             renderItem={({ item }) => {
                                 const dif = item.contado === 1 ? item.cantidad_inventario - item.stock_inicial : 0;
                                 return (
